@@ -1,0 +1,67 @@
+schema: spec-driven
+
+context: |
+  Language: zh-CN
+  All artifacts must be written in zh-CN.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Project: 四川省评估院本科论文抽检系统
+  Confirmed Architecture & Roles (1A + 2A + 3A + 4-Track Full-Stack Parallel):
+    - [L1] 四川省评估院端（省级管理员）：账号中心（教务处/专家/组长/管理员账号与权限）、评审指标模板配置（一票否决项 + 一级/二级指标 + 学科特殊分值规则）、抽检规则配置与抽查名单生成、复审申请审批、全流程监管与系统使用数据大屏
+    - [L2] 学校教务处端（校级管理员）：首次登录完善与维护学校信息、管理本校二级学院及院级账号、校级论文审核（通过统一上报评估院 / 退回二级学院修改）、全校抽检结果汇总查询与 PDF 导出、问题论文复审申请与下发学院整改
+    - [L3] 学校二级学院端（院级填报员）：填报/导入本院毕业生论文与附件材料、修改被退回论文并重报、仅查看本院论文状态/最终评议结果/整改通知、导出本院单篇 PDF 评议报告
+    - [评审侧] 专家组组长：向普通专家自动/手动推送已抽检论文、查看汇总平均分及各普通专家明细意见、填写综合总结并定向反馈高校（推送后禁用，复审/状态变更后重激活）
+    - [评审侧] 普通评审专家：首次登录强制完善个人与银行卡/证件信息并修改初始密码（强度中及以上且改密后重登）、个人中心（脱敏展示、手机短信/邮箱绑定、改密）、评审主页筛选、左右分栏在线预览/打包下载与按规则评审（一票否决 + 分项评分、保存草稿/提交）
+    - 数据隔离原则：所有接口强制校验 RBAC 角色权限与三级组织数据范围（province_scope -> school_id -> college_id），严禁跨校或跨学院越权访问
+
+  Tech Stack:
+    - Frontend: Vue 3 (<script setup>) + TypeScript + Vite + Pinia + Vue Router 4 + Element Plus + ECharts 5
+    - Backend: Python 3.11+ + FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic v2 + PyMySQL
+    - Database: MySQL 8.0 (InnoDB, utf8mb4_unicode_ci), all schema changes managed via Alembic migrations
+
+  API & Security Conventions:
+    - RESTful prefix: /api/v1/
+    - Standard response envelope: { "code": 0, "message": "ok", "data": ... }
+    - Pagination structure: { "items": [], "total": 0, "page": 1, "page_size": 20 }
+    - Auth: JWT Bearer token; passwords hashed with bcrypt; sensitive fields (id_card, bank_card, phone) encrypted at rest and masked in API responses and logs
+
+  Multi-Developer 4-Track Full-Stack Strict SDD Workflow:
+    - Spec-First: 任何需求变更与功能开发必须先在 openspec/changes/<change-name>/ 完成 proposal/specs/design/tasks 并经评审冻结，禁止跳过规范直接写业务代码
+    - Wave-Based Parallelism:
+        Wave 0（公共底座与契约冻结）归档合入 main 后，4 条全栈业务线并行拉分支开发：
+        Track-Institute (backend/app/modules/institute/, frontend/src/views/institute/)
+        Track-AcademicAffairs (backend/app/modules/academic_affairs/, frontend/src/views/academic_affairs/)
+        Track-College (backend/app/modules/college/, frontend/src/views/college/)
+        Track-Expert (backend/app/modules/expert/, frontend/src/views/expert/)
+    - Branch & Ownership Isolation: 1 个 OpenSpec Change 对应 1 条 Git 特性分支（feat/<change-name>）；各业务线仅修改各自模块目录与对应能力域 Spec，公共核心表基线在 Wave 0 冻结，避免并发 Alembic 迁移与代码冲突
+    - Cross-Module Rule: 跨业务线交互仅允许通过 Wave 0 冻结的共享状态机枚举、公共模型契约或 Service 接口进行，禁止擅自修改其他业务线内部代码
+
+rules:
+  proposal:
+    - 必须明确归属的开发轨道（Foundation / Institute / AcademicAffairs / College / Expert / Integration）及涉及的角色页面
+    - 必须列出明确的 In Scope、Out of Scope、前置依赖 Change 及允许修改的代码目录边界
+    - 涉及公共表结构或跨轨道契约变更时，必须显式标注影响的其他开发轨道并要求跨组评审
+  specs:
+    - 每条 Requirement 必须显式限定操作角色与三级组织数据范围边界（评估院全省 / 教务处本校 / 二级学院本院 / 专家本人被分配任务）
+    - 每个 Scenario 必须采用可自动化验证的 Given / When / Then 描述，覆盖正常流、状态流转校验、幂等控制与越权拒绝（403）场景
+    - 聚焦外部可观测行为与契约，不在 Spec 中硬编码内部实现细节
+  design:
+    - 必须给出完整的 REST API 契约（Method、Path、Request/Response Schema、权限标注、错误码）
+    - 必须给出 MySQL 表结构/索引/约束及 Alembic 迁移策略，明确该 Change 是否新增迁移脚本
+    - 涉及论文/审核/抽检/评审/反馈/复审状态流转时，必须附 ASCII 状态机图并严格对齐全局状态枚举
+  tasks:
+    - 所有任务必须按职责打标签：[DB]、[Backend]、[Frontend]、[Contract/Test]
+    - 必须标注轨道归属与任务间的串行/并行依赖关系
+    - 每个 Change 末尾必须包含验收任务：对应 Scenario 的 pytest 权限与业务测试、前端 vue-tsc/vite build 校验、以及 openspec validate "<change-name>"
+
+operations:
+  apply:
+    guidance:
+      - 严格按照冻结的 specs/ 与 design.md 编码，严禁在未同步修改 Spec 的情况下私自变更接口字段、状态枚举或权限边界
+      - 严禁越界修改其他并行业务线负责的模块目录
+      - 后端每个核心业务与权限边界必须补充对应 Scenario 的 pytest 自动化测试
+      - 实现完成后必须执行 openspec validate "<change-name>" 确保规范合法且无漂移
+  archive:
+    guidance:
+      - 归档前必须确认 tasks.md 全部勾选、前后端测试与构建通过、openspec validate 通过且完成团队 Spec & Code Review
+      - 归档合并至 main 后通知其他全栈业务线同步最新 openspec/specs/ 与公共契约

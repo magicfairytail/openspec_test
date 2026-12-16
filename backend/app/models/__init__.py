@@ -1,0 +1,27 @@
+"""导出全部 18 张核心 ORM 模型，确保 Alembic 与应用初始化完整加载元数据。"""
+
+from app.models.governance import AuditLog, RecheckRequest, RectificationRecord, SchoolFeedback
+from app.models.org_user import College, ExpertProfile, School, SysUser, VerificationCode
+from app.models.review import ReviewAssignment, ReviewItemScore, ReviewRecord, ReviewRubric, ReviewRubricItem
+from app.models.thesis import SamplingBatch, SamplingRule, Thesis, ThesisFile
+
+__all__ = [
+    "School",
+    "College",
+    "SysUser",
+    "ExpertProfile",
+    "VerificationCode",
+    "SamplingRule",
+    "SamplingBatch",
+    "Thesis",
+    "ThesisFile",
+    "ReviewRubric",
+    "ReviewRubricItem",
+    "ReviewAssignment",
+    "ReviewRecord",
+    "ReviewItemScore",
+    "SchoolFeedback",
+    "RecheckRequest",
+    "RectificationRecord",
+    "AuditLog",
+]

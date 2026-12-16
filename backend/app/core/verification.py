@@ -1,0 +1,141 @@
+"""可插拔验证码通知抽象（开发期 ConsoleMockProvider + 生产环境 Fail-Fast 检查）。"""
+
+from __future__ import annotations
+
+import hmac
+import logging
+import secrets
+from datetime import timedelta
+from typing import Literal, Protocol
+
+from sqlalchemy import desc, select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.exceptions import BadRequestError
+from app.core.security import hmac_index
+from app.db.base import utcnow
+from app.models.org_user import VerificationCode
+
+logger = logging.getLogger(__name__)
+
+VerificationChannel = Literal["sms", "email"]
+VerificationPurpose = Literal["bind_phone", "bind_email", "reset_pwd"]
+
+CODE_TTL_SECONDS = 300
+COOLDOWN_SECONDS = 60
+
+
+class VerificationProvider(Protocol):
+    def send(self, channel: VerificationChannel, target: str, code: str, purpose: VerificationPurpose) -> None:
+        ...
+
+
+class ConsoleMockProvider:
+    """开发/测试环境模拟验证码通道，仅打印日志而不真实外发。"""
+
+    def send(self, channel: VerificationChannel, target: str, code: str, purpose: VerificationPurpose) -> None:
+        logger.info("[MOCK VERIFICATION] channel=%s purpose=%s code=%s", channel, purpose, code)
+
+
+def get_verification_provider() -> VerificationProvider:
+    settings = get_settings()
+    if settings.verification_provider == "mock":
+        if settings.app_env == "production":
+            raise RuntimeError("生产环境禁止启用 mock 验证码提供者，请配置真实 SMS/SMTP 凭据")
+        return ConsoleMockProvider()
+    raise RuntimeError("尚未配置生产 SMS/SMTP 验证码网关凭据")
+
+
+def normalize_verification_target(channel: VerificationChannel, target: str) -> str:
+    cleaned = target.strip()
+    if not cleaned:
+        raise BadRequestError("目标手机号或邮箱不能为空")
+    if channel == "sms":
+        return hmac_index(cleaned)
+    return cleaned.lower()
+
+
+def issue_verification_code(
+    db: Session,
+    *,
+    channel: VerificationChannel,
+    target: str,
+    purpose: VerificationPurpose,
+    user_id: int | None = None,
+) -> tuple[str, int]:
+    """签发 6 位一次性验证码，强制执行 60 秒发送冷却限制。"""
+    provider = get_verification_provider()
+    settings = get_settings()
+    now = utcnow()
+    stored_target = normalize_verification_target(channel, target)
+
+    recent = db.scalar(
+        select(VerificationCode)
+        .where(
+            VerificationCode.channel == channel,
+            VerificationCode.target == stored_target,
+            VerificationCode.purpose == purpose,
+        )
+        .order_by(desc(VerificationCode.created_at))
+        .limit(1)
+    )
+    if recent is not None and (now - recent.created_at).total_seconds() < COOLDOWN_SECONDS:
+        raise BadRequestError("验证码发送过于频繁，请 60 秒后再试")
+
+    code = (
+        settings.mock_verification_code
+        if settings.verification_provider == "mock" and settings.mock_verification_code
+        else f"{secrets.randbelow(1_000_000):06d}"
+    )
+
+    record = VerificationCode(
+        user_id=user_id,
+        channel=channel,
+        target=stored_target,
+        purpose=purpose,
+        code_hash=hmac_index(code),
+        expires_at=now + timedelta(seconds=CODE_TTL_SECONDS),
+        used_at=None,
+    )
+    db.add(record)
+    db.commit()
+
+    provider.send(channel=channel, target=target, code=code, purpose=purpose)
+    return code, CODE_TTL_SECONDS
+
+
+def verify_and_consume_code(
+    db: Session,
+    *,
+    channel: VerificationChannel,
+    target: str,
+    purpose: VerificationPurpose,
+    code: str,
+) -> VerificationCode:
+    """校验并一次性核销验证码，防止重放与过期使用。"""
+    now = utcnow()
+    stored_target = normalize_verification_target(channel, target)
+    record = db.scalar(
+        select(VerificationCode)
+        .where(
+            VerificationCode.channel == channel,
+            VerificationCode.target == stored_target,
+            VerificationCode.purpose == purpose,
+            VerificationCode.used_at.is_(None),
+            VerificationCode.expires_at >= now,
+        )
+        .order_by(desc(VerificationCode.created_at))
+        .limit(1)
+    )
+    if record is None:
+        raise BadRequestError("验证码无效或已过期")
+
+    expected_hash = record.code_hash
+    actual_hash = hmac_index(code.strip())
+    if not hmac.compare_digest(expected_hash, actual_hash):
+        raise BadRequestError("验证码无效或已过期")
+
+    record.used_at = now
+    db.add(record)
+    return record
