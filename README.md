@@ -3,31 +3,56 @@
 > **技术栈**：Vue 3 (TypeScript + Vite + Pinia + Element Plus + ECharts 5) + Python (FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic v2) + MySQL 8.0  
 > **工程规范**：严格遵循 **OpenSpec（Spec-Driven Development）** 流程，支持 **评估院 / 学校教务处 / 学校二级学院 / 专家评审** 四条全栈业务线零冲突并行开发。
 
-## 一、目录与四轨道所有权隔离
+## 一、目录隔离与四轨道所有权架构
+
+> **目录隔离原则（各住各的房间）**：规格文档留在 `openspec/`，治理与门禁留在 `.github/` `.githooks/` `scripts/`，业务代码留在 `backend/` 与 `frontend/`，互不串门。
 
 ```text
-├── openspec/                       # OpenSpec 规范单一事实来源
-│   ├── config.yaml                 # 全局项目约束与 SDD 门禁规则
-│   ├── specs/                      # 已落地并归档的正式系统规范
-│   └── changes/                    # 进行中与已归档的增量变更包
-├── deploy/                         # 本地 MySQL 8.0 Docker Compose 与初始化脚本
-├── backend/                        # FastAPI 后端服务
-│   ├── alembic/                    # MySQL 8.0 基线迁移（0001_initial_schema，18 张核心表）
+├── openspec/                         # [规格房] OpenSpec 单一事实来源（仅 spec: 提交）
+│   ├── config.yaml                   # 全局约束、SDD 门禁与 AI 防偷改 Spec 红线
+│   ├── specs/                        # 主规格（仅 archive/* 分支归档时合并）
+│   └── changes/                      # 增量变更包（proposal/specs/design/tasks）
+│       ├── archive/                  # 已归档历史变更（含 Wave 0 两个底座）
+│       ├── evaluation-institute-portal/   # Wave 1 Track 1 规格包
+│       ├── academic-affairs-management/   # Wave 1 Track 2 规格包
+│       ├── college-submission/            # Wave 1 Track 3 规格包
+│       └── expert-review-and-feedback/    # Wave 1 Track 4 规格包
+├── .github/                          # [评审与CI房] 权限与双 PR 强制门禁
+│   ├── CODEOWNERS                    # Spec / 底座 / 四轨道分目录必审负责人
+│   ├── PULL_REQUEST_TEMPLATE/        # spec_pr / code_pr / archive_pr 三套模板
+│   └── workflows/sdd-governance.yml  # 双 PR、主规格、轨道防越界、pytest、build CI
+├── .githooks/                        # [本地提交守卫] pre-commit & commit-msg
+├── .agents/skills/                   # 项目级 OpenSpec AI 技能配置
+├── scripts/                          # SDD 守卫脚本、单测与 Hooks 一键安装脚本
+├── deploy/                           # 本地 MySQL 8.0 Docker Compose 与初始化 SQL
+├── backend/                          # [后端代码房] FastAPI + SQLAlchemy 2.0
+│   ├── alembic/                      # 基线迁移（0001_initial_schema，18 张表）
+│   ├── tests/                        # 后端测试（按底座与四轨道独立拆文件）
 │   └── app/
-│       ├── core/                   # 冻结底座：config/enums/state_machine/exceptions/storage/security/deps/verification
-│       ├── models/                 # 冻结基线：18 张 SQLAlchemy 2.0 ORM 模型
+│       ├── core/                     # Wave 0 冻结底座（配置/枚举/状态机/鉴权/存储）
+│       ├── models/                   # Wave 0 冻结模型（18 张核心表）
 │       └── modules/
-│           ├── auth/               # Wave 0 公共认证模块（/api/v1/auth/*）
-│           ├── institute/          # Track 1（评估院全栈线独占）
-│           ├── academic_affairs/   # Track 2（学校教务处全栈线独占）
-│           ├── college/            # Track 3（学校二级学院全栈线独占）
-│           └── expert/             # Track 4（专家与组长评审全栈线独占）
-└── frontend/                       # Vue 3 + TypeScript 前端工程
+│           ├── auth/                 # Wave 0 公共认证（/api/v1/auth/*）
+│           ├── institute/            # Track 1（评估院线独占）
+│           ├── academic_affairs/     # Track 2（教务处线独占）
+│           ├── college/              # Track 3（二级学院线独占）
+│           └── expert/               # Track 4（专家评审线独占）
+└── frontend/                         # [前端代码房] Vue 3 + TypeScript + Vite
     └── src/
-        ├── components/             # LayoutShell 统一工作台外壳
-        ├── router/modules/         # 四轨道独立路由模块（互不冲突）
-        └── views/                  # auth / common / 各轨道业务视图
+        ├── components/               # LayoutShell 统一工作台外壳（冻结）
+        ├── api/                      # auth.ts + 四轨道独立 API 客户端
+        ├── router/modules/           # 四轨道独立路由模块（互不冲突）
+        └── views/                    # auth / common + 四轨道独立业务视图目录
 ```
+
+### 四轨道独占目录速查表（Wave 1 并行零冲突边界）
+
+| 开发轨道 | 分支名 (`Code PR`) | 后端与测试独占目录 | 前端独占目录 |
+|---|---|---|---|
+| **Track 1 评估院线** | `feat/evaluation-institute-portal` | `backend/app/modules/institute/`<br>`backend/tests/test_institute.py` | `frontend/src/api/institute.ts`<br>`frontend/src/views/institute/`<br>`frontend/src/router/modules/institute.ts` |
+| **Track 2 教务处线** | `feat/academic-affairs-management` | `backend/app/modules/academic_affairs/`<br>`backend/tests/test_academic_affairs.py` | `frontend/src/api/academicAffairs.ts`<br>`frontend/src/views/academic_affairs/`<br>`frontend/src/router/modules/academicAffairs.ts` |
+| **Track 3 二级学院线** | `feat/college-submission` | `backend/app/modules/college/`<br>`backend/tests/test_college.py` | `frontend/src/api/college.ts`<br>`frontend/src/views/college/`<br>`frontend/src/router/modules/college.ts` |
+| **Track 4 专家评审线** | `feat/expert-review-and-feedback` | `backend/app/modules/expert/`<br>`backend/tests/test_expert.py` | `frontend/src/api/expert.ts`<br>`frontend/src/views/expert/`<br>`frontend/src/router/modules/expert.ts` |
 
 ## 二、本地快速启动（Wave 0 底座）
 
