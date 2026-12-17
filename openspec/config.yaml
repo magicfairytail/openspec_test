@@ -16,6 +16,10 @@ context: |
 
   Tech Stack:
     - Frontend: Vue 3 (<script setup>) + TypeScript + Vite + Pinia + Vue Router 4 + Element Plus + ECharts 5
+    - Frontend Design System (全站统一视觉规范，严禁各轨道另起炉灶):
+        * 主视觉：政务蓝白清爽风（主品牌色 --sc-primary: #1677ff，页面底色 --sc-bg-page: #f3f5f8，表头/统计条浅蓝底 --sc-bg-table-header: #eef2ff，语义状态色 success #16a34a / warning #d97706 / danger #dc2626）
+        * 评估院数据大屏专属：深空青蓝科技政务风（统一使用 --sc-screen-* 变量与 frontend/src/assets/echarts-theme.ts 的 SC_SCREEN_CHART_COLORS / SC_SCREEN_BASE_OPTION）
+        * 强制复用公共资产：业务页面必须使用 frontend/src/assets/tokens.css 的 var(--sc-*) 变量、common.css 的标准布局类（.sc-stat-strip / .sc-filter-bar / .sc-table / .sc-pagination-bar / .sc-split-workspace / .sc-form-container），以及公共组件 <PageHeader> 与 <StatusTag>，禁止在业务组件内硬编码散落十六进制主色/状态色或擅自覆盖 --el-color-*
     - Backend: Python 3.11+ + FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic v2 + PyMySQL
     - Database: MySQL 8.0 (InnoDB, utf8mb4_unicode_ci), all schema changes managed via Alembic migrations
 
@@ -65,6 +69,7 @@ operations:
       - "严格按照冻结的 specs/ 与 design.md 编码，严禁 Agent 在未获人工批准的新 Spec PR 情况下修改 openspec/specs/、proposal.md、design.md 或 specs/*.md 来迁就代码"
       - "严禁越界修改其他并行业务线负责的模块目录"
       - "严格执行原子提交：实现代码用 feat:/fix:，测试文件单独用 test:，勾选 tasks.md 单独用 chore(tasks):"
+      - "前端所有业务页面必须统一使用 var(--sc-*) 设计令牌、common.css 布局类、<PageHeader>、<StatusTag> 及 echarts-theme.ts，禁止硬编码散落色值或私改全局主题"
       - "后端每个核心业务与权限边界必须补充对应 Scenario 的 pytest 自动化测试"
       - "实现完成后必须执行 openspec validate \"<change-name>\" --strict 确保规范合法且无漂移"
   archive:
