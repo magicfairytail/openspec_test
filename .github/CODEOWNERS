@@ -36,6 +36,7 @@
 /backend/app/modules/auth/                      @magicfairytail
 /frontend/package.json                          @magicfairytail
 /frontend/vite.config.ts                        @magicfairytail
+/frontend/src/assets/                           @magicfairytail
 /frontend/src/components/                       @magicfairytail
 /frontend/src/stores/                           @magicfairytail
 /frontend/src/types/                            @magicfairytail
