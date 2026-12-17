@@ -188,7 +188,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(180deg, #2563eb 0%, #2563eb 36%, #f4f6f9 36%, #f4f6f9 100%);
+  background: linear-gradient(180deg, var(--sc-primary) 0%, var(--sc-primary) 36%, var(--sc-bg-page) 36%, var(--sc-bg-page) 100%);
 }
 
 .reset-card {
@@ -203,7 +203,7 @@ onUnmounted(() => {
 }
 
 .back-link {
-  color: #2563eb;
+  color: var(--sc-primary);
   font-size: 13px;
   text-decoration: none;
 }
@@ -220,25 +220,25 @@ onUnmounted(() => {
   gap: 6px;
   margin-top: 6px;
   font-size: 12px;
-  color: #64748b;
+  color: var(--sc-text-secondary);
 }
 
 .bar-seg {
   width: 28px;
   height: 8px;
   border-radius: 3px;
-  background: #e2e8f0;
+  background: var(--sc-border);
 }
 
 .bar-seg.red {
-  background: #ef4444;
+  background: var(--sc-danger);
 }
 
 .bar-seg.orange {
-  background: #f59e0b;
+  background: var(--sc-warning);
 }
 
 .bar-seg.green {
-  background: #22c55e;
+  background: var(--sc-success);
 }
 </style>

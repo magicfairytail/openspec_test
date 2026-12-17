@@ -1,0 +1,104 @@
+/**
+ * 全系统统一业务布局与 Element Plus 组件微调规范
+ * 所有轨道页面应直接复用下列标准类名，确保列表页/表单页/弹窗页视觉完全一致。
+ */
+
+/* 统一统计概览条（对齐原型图「已上传总数 / 已评审总数」淡蓝灰条） */
+.sc-stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 28px;
+  padding: 14px 20px;
+  margin-bottom: var(--sc-space-lg);
+  background-color: var(--sc-bg-table-header);
+  border: 1px solid var(--sc-primary-border);
+  border-radius: var(--sc-radius-lg);
+}
+
+.sc-stat-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--sc-text-regular);
+}
+
+.sc-stat-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--sc-primary);
+}
+
+/* 统一查询筛选栏 */
+.sc-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc-space-sm);
+  margin-bottom: var(--sc-space-md);
+}
+
+.sc-filter-bar .sc-filter-actions {
+  margin-left: auto;
+  display: flex;
+  gap: var(--sc-space-xs);
+}
+
+/* 统一 Element Plus 表格外观（淡蓝紫表头 + 柔和斑马纹，对齐原型图） */
+.el-table.sc-table {
+  --el-table-header-bg-color: var(--sc-bg-table-header);
+  --el-table-header-text-color: var(--sc-text-primary);
+  --el-table-row-hover-bg-color: var(--sc-primary-soft);
+  --el-table-tr-bg-color: var(--sc-bg-card);
+  border-radius: var(--sc-radius-lg);
+  overflow: hidden;
+}
+
+.el-table.sc-table th.el-table__cell {
+  font-weight: 600;
+  height: 44px;
+}
+
+.el-table.sc-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+  background-color: var(--sc-bg-stripe);
+}
+
+/* 统一分页区 */
+.sc-pagination-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--sc-space-lg);
+}
+
+/* 统一左右分栏评审/预览容器 */
+.sc-split-workspace {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: var(--sc-space-lg);
+  align-items: start;
+}
+
+.sc-panel-card {
+  background: var(--sc-bg-card);
+  border: 1px solid var(--sc-border);
+  border-radius: var(--sc-radius-lg);
+  padding: var(--sc-space-lg);
+}
+
+/* 统一表单居中卡片容器（学校信息/上传材料/抽取规则页） */
+.sc-form-container {
+  max-width: 760px;
+  margin: 8px auto 0;
+}
+
+/* 统一弹窗标题栏与底部分割 */
+.el-dialog {
+  border-radius: var(--sc-radius-xl) !important;
+}
+
+.el-dialog__header {
+  border-bottom: 1px solid var(--sc-border);
+  margin-right: 0 !important;
+  padding-bottom: 14px !important;
+}

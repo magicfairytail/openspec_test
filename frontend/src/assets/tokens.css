@@ -1,0 +1,92 @@
+/**
+ * 四川省评估院本科论文抽检系统 — 统一视觉设计令牌 (Design Tokens)
+ * 对齐原型图蓝白政务清爽风格 + 数据大屏深色科技政务风。
+ * Wave 1 四条轨道业务页面必须统一使用本文件中的 CSS 变量，禁止硬编码散落色值。
+ */
+
+:root {
+  /* ==================== 1. 品牌主色（政务蓝） ==================== */
+  --sc-primary: #1677ff;
+  --sc-primary-hover: #3b82f6;
+  --sc-primary-active: #1d4ed8;
+  --sc-primary-soft: #eff6ff;
+  --sc-primary-border: #bfdbfe;
+  --sc-header-gradient: linear-gradient(90deg, #1677ff 0%, #2563eb 100%);
+  --sc-sidebar-gradient: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+  --sc-login-banner-gradient: linear-gradient(120deg, #2563eb 0%, #3b49df 100%);
+
+  /* ==================== 2. 语义状态色 ==================== */
+  --sc-success: #16a34a;
+  --sc-success-soft: #f0fdf4;
+  --sc-warning: #d97706;
+  --sc-warning-soft: #fffbeb;
+  --sc-danger: #dc2626;
+  --sc-danger-soft: #fef2f2;
+  --sc-info: #2563eb;
+  --sc-info-soft: #eff6ff;
+  --sc-neutral: #64748b;
+  --sc-neutral-soft: #f1f5f9;
+
+  /* ==================== 3. 中性背景与边框 ==================== */
+  --sc-bg-page: #f3f5f8;
+  --sc-bg-card: #ffffff;
+  --sc-bg-table-header: #eef2ff;
+  --sc-bg-stripe: #f8fafc;
+  --sc-bg-subtle: #f1f5f9;
+  --sc-border: #e2e8f0;
+  --sc-border-strong: #cbd5e1;
+
+  /* ==================== 4. 文字层级 ==================== */
+  --sc-text-primary: #1f2937;
+  --sc-text-regular: #475569;
+  --sc-text-secondary: #64748b;
+  --sc-text-muted: #94a3b8;
+  --sc-text-inverse: #ffffff;
+
+  /* ==================== 5. 圆角、阴影与间距 ==================== */
+  --sc-radius-sm: 4px;
+  --sc-radius-md: 6px;
+  --sc-radius-lg: 8px;
+  --sc-radius-xl: 12px;
+  --sc-shadow-card: 0 2px 12px rgba(15, 23, 42, 0.05);
+  --sc-shadow-dialog: 0 18px 40px rgba(37, 99, 235, 0.14);
+  --sc-space-xs: 8px;
+  --sc-space-sm: 12px;
+  --sc-space-md: 16px;
+  --sc-space-lg: 20px;
+  --sc-space-xl: 24px;
+  --sc-header-height: 56px;
+  --sc-sidebar-width: 210px;
+
+  /* ==================== 6. 数据大屏专属深色科技政务风 ==================== */
+  --sc-screen-bg: #071426;
+  --sc-screen-panel-bg: rgba(11, 34, 62, 0.84);
+  --sc-screen-panel-border: rgba(34, 211, 238, 0.35);
+  --sc-screen-accent: #22d3ee;
+  --sc-screen-highlight: #f59e0b;
+  --sc-screen-text: #e2e8f0;
+  --sc-screen-text-muted: #94a3b8;
+
+  /* ==================== 7. Element Plus 全局主题覆写 ==================== */
+  --el-color-primary: var(--sc-primary);
+  --el-color-primary-light-3: #5b9dff;
+  --el-color-primary-light-5: #8ab8ff;
+  --el-color-primary-light-7: #bad6ff;
+  --el-color-primary-light-8: #d2e4ff;
+  --el-color-primary-light-9: var(--sc-primary-soft);
+  --el-color-primary-dark-2: var(--sc-primary-active);
+
+  --el-color-success: var(--sc-success);
+  --el-color-warning: var(--sc-warning);
+  --el-color-danger: var(--sc-danger);
+  --el-color-info: var(--sc-neutral);
+
+  --el-text-color-primary: var(--sc-text-primary);
+  --el-text-color-regular: var(--sc-text-regular);
+  --el-text-color-secondary: var(--sc-text-secondary);
+  --el-border-color: var(--sc-border);
+  --el-border-color-light: #edf2f7;
+  --el-bg-color-page: var(--sc-bg-page);
+  --el-border-radius-base: var(--sc-radius-md);
+  --el-font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}

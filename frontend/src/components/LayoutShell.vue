@@ -115,14 +115,14 @@ async function handleLogout() {
 }
 
 .shell-header {
-  height: 56px;
+  height: var(--sc-header-height);
   flex-shrink: 0;
-  background: linear-gradient(90deg, #1677ff 0%, #2563eb 100%);
-  color: #ffffff;
+  background: var(--sc-header-gradient);
+  color: var(--sc-text-inverse);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 24px;
+  padding: 0 var(--sc-space-xl);
   box-shadow: 0 2px 8px rgba(22, 119, 255, 0.18);
   z-index: 20;
 }
@@ -136,7 +136,7 @@ async function handleLogout() {
 .shell-actions {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: var(--sc-space-lg);
 }
 
 .shell-user {
@@ -145,7 +145,7 @@ async function handleLogout() {
 }
 
 .logout-btn {
-  color: #ffffff !important;
+  color: var(--sc-text-inverse) !important;
   font-size: 14px;
 }
 
@@ -160,10 +160,10 @@ async function handleLogout() {
 }
 
 .shell-sidebar {
-  width: 210px;
+  width: var(--sc-sidebar-width);
   flex-shrink: 0;
-  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
-  padding-top: 8px;
+  background: var(--sc-sidebar-gradient);
+  padding-top: var(--sc-space-xs);
   overflow-y: auto;
 }
 
@@ -174,8 +174,8 @@ async function handleLogout() {
 
 .menu-item {
   display: block;
-  padding: 14px 20px;
-  color: #ffffff;
+  padding: 14px var(--sc-space-lg);
+  color: var(--sc-text-inverse);
   text-decoration: none;
   font-size: 15px;
   text-align: center;
@@ -187,23 +187,23 @@ async function handleLogout() {
 }
 
 .menu-item.active {
-  background-color: #ffffff;
-  color: #1677ff;
+  background-color: var(--sc-bg-card);
+  color: var(--sc-primary);
   font-weight: 600;
 }
 
 .shell-content {
   flex: 1;
   overflow-y: auto;
-  padding: 20px;
-  background-color: #f3f5f8;
+  padding: var(--sc-space-lg);
+  background-color: var(--sc-bg-page);
 }
 
 .content-card {
   min-height: calc(100vh - 96px);
-  background-color: #ffffff;
-  border-radius: 8px;
-  padding: 24px;
-  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05);
+  background-color: var(--sc-bg-card);
+  border-radius: var(--sc-radius-lg);
+  padding: var(--sc-space-xl);
+  box-shadow: var(--sc-shadow-card);
 }
 </style>

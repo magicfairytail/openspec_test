@@ -106,7 +106,7 @@ async function handleSubmit() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background-color: #f4f6f9;
+  background-color: var(--sc-bg-page);
 }
 
 .login-banner {
@@ -115,12 +115,12 @@ async function handleSubmit() {
   left: 0;
   right: 0;
   height: 44vh;
-  background: linear-gradient(120deg, #2563eb 0%, #3b49df 100%);
+  background: var(--sc-login-banner-gradient);
   padding: 28px 48px;
 }
 
 .banner-title {
-  color: #ffffff;
+  color: var(--sc-text-inverse);
   font-size: 24px;
   font-weight: 600;
   letter-spacing: 1px;
@@ -131,9 +131,9 @@ async function handleSubmit() {
   z-index: 2;
   width: min(860px, 92vw);
   min-height: 420px;
-  background: #ffffff;
-  border-radius: 12px;
-  box-shadow: 0 18px 40px rgba(37, 99, 235, 0.14);
+  background: var(--sc-bg-card);
+  border-radius: var(--sc-radius-xl);
+  box-shadow: var(--sc-shadow-dialog);
   display: grid;
   grid-template-columns: 1fr 1fr;
   overflow: hidden;
@@ -141,8 +141,8 @@ async function handleSubmit() {
 
 .card-left {
   padding: 48px 40px;
-  background: linear-gradient(160deg, #eff6ff 0%, #ffffff 100%);
-  border-right: 1px dashed #dbeafe;
+  background: linear-gradient(160deg, var(--sc-primary-soft) 0%, var(--sc-bg-card) 100%);
+  border-right: 1px dashed var(--sc-primary-border);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -154,8 +154,8 @@ async function handleSubmit() {
   align-self: flex-start;
   padding: 4px 12px;
   border-radius: 999px;
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--sc-bg-table-header);
+  color: var(--sc-primary-active);
   font-size: 12px;
   font-weight: 600;
 }
@@ -163,13 +163,13 @@ async function handleSubmit() {
 .card-left h2 {
   margin: 0;
   font-size: 24px;
-  color: #1e3a8a;
+  color: var(--sc-primary-active);
 }
 
 .card-left p {
   margin: 0;
   line-height: 1.7;
-  color: #475569;
+  color: var(--sc-text-regular);
   font-size: 14px;
 }
 
@@ -181,9 +181,9 @@ async function handleSubmit() {
 }
 
 .form-title {
-  margin: 0 0 24px;
+  margin: 0 0 var(--sc-space-xl);
   font-size: 20px;
-  color: #1f2937;
+  color: var(--sc-text-primary);
 }
 
 .form-options {
@@ -194,7 +194,7 @@ async function handleSubmit() {
 }
 
 .forgot-link {
-  color: #2563eb;
+  color: var(--sc-primary);
   font-size: 14px;
   text-decoration: none;
 }

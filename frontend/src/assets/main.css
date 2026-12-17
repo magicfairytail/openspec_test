@@ -4,9 +4,9 @@ body,
   margin: 0;
   padding: 0;
   height: 100%;
-  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  background-color: #f4f6f9;
-  color: #1f2937;
+  font-family: var(--el-font-family);
+  background-color: var(--sc-bg-page);
+  color: var(--sc-text-primary);
 }
 
 * {

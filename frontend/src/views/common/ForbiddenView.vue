@@ -30,6 +30,6 @@ function goHome() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: #f3f5f8;
+  background-color: var(--sc-bg-page);
 }
 </style>
