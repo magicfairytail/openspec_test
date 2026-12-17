@@ -34,6 +34,11 @@ context: |
         Track-College (backend/app/modules/college/, frontend/src/views/college/)
         Track-Expert (backend/app/modules/expert/, frontend/src/views/expert/)
     - Branch & Ownership Isolation: 1 个 OpenSpec Change 对应 1 条 Git 特性分支（feat/<change-name>）；各业务线仅修改各自模块目录与对应能力域 Spec，公共核心表基线在 Wave 0 冻结，避免并发 Alembic 迁移与代码冲突
+    - Three-Layer Isolation & Anti-Chaos Guardrails:
+        1) 目录隔离：规格留在 openspec/，业务代码留在 backend/ 与 frontend/，各住各的房间；增量规格统一写在 openspec/changes/<name>/，严禁普通开发分支直接编辑 openspec/specs/ 主规格
+        2) 评审隔离（双 PR + CODEOWNERS）：先提 Spec PR（仅改 openspec/changes/<name>/，人工评审「要做成什么样」，Agent 只许提议不许自批），合入后再提 Code PR（仅改本轨道代码与测试，评审「做得对不对」），验收后走 archive/<name> Archive PR 合并主规格
+        3) 提交隔离（原子提交）：严格区分 spec:（仅改 openspec/）、feat:/fix:/refactor:（禁止触碰 openspec/）、test:（仅改测试文件）、chore(tasks):（仅勾选 tasks.md），由本地 .githooks/ 与 GitHub Actions CI 双重强制拦截
+        4) 防 Agent 偷改 Spec 红线：在 apply 实施阶段，严禁 Agent 修改 openspec/specs/、openspec/config.yaml 或当前变更的 proposal.md/design.md/specs/ 来迁就代码；如发现规格问题必须暂停实现并提议人工另提 Spec PR 审批
     - Cross-Module Rule: 跨业务线交互仅允许通过 Wave 0 冻结的共享状态机枚举、公共模型契约或 Service 接口进行，禁止擅自修改其他业务线内部代码
 
 rules:
@@ -57,11 +62,13 @@ rules:
 operations:
   apply:
     guidance:
-      - 严格按照冻结的 specs/ 与 design.md 编码，严禁在未同步修改 Spec 的情况下私自变更接口字段、状态枚举或权限边界
-      - 严禁越界修改其他并行业务线负责的模块目录
-      - 后端每个核心业务与权限边界必须补充对应 Scenario 的 pytest 自动化测试
-      - 实现完成后必须执行 openspec validate "<change-name>" 确保规范合法且无漂移
+      - "严格按照冻结的 specs/ 与 design.md 编码，严禁 Agent 在未获人工批准的新 Spec PR 情况下修改 openspec/specs/、proposal.md、design.md 或 specs/*.md 来迁就代码"
+      - "严禁越界修改其他并行业务线负责的模块目录"
+      - "严格执行原子提交：实现代码用 feat:/fix:，测试文件单独用 test:，勾选 tasks.md 单独用 chore(tasks):"
+      - "后端每个核心业务与权限边界必须补充对应 Scenario 的 pytest 自动化测试"
+      - "实现完成后必须执行 openspec validate \"<change-name>\" --strict 确保规范合法且无漂移"
   archive:
     guidance:
-      - 归档前必须确认 tasks.md 全部勾选、前后端测试与构建通过、openspec validate 通过且完成团队 Spec & Code Review
-      - 归档合并至 main 后通知其他全栈业务线同步最新 openspec/specs/ 与公共契约
+      - "仅在独立的 archive/<change-name> 分支执行归档并提交 spec(archive): 原子提交，避免普通分支直接改主规格造成多人冲突"
+      - "归档前必须确认 tasks.md 全部勾选、前后端测试与构建通过、openspec validate --all --strict 通过且完成团队 Spec & Code Review"
+      - "归档合并至 main 后通知其他全栈业务线同步最新 openspec/specs/ 与公共契约"
