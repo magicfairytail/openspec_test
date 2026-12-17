@@ -39,7 +39,8 @@
 │           └── expert/               # Track 4（专家评审线独占）
 └── frontend/                         # [前端代码房] Vue 3 + TypeScript + Vite
     └── src/
-        ├── components/               # LayoutShell 统一工作台外壳（冻结）
+        ├── assets/                   # 冻结视觉令牌（tokens/common/echarts-theme）
+        ├── components/               # 冻结公共组件（LayoutShell/PageHeader/StatusTag）
         ├── api/                      # auth.ts + 四轨道独立 API 客户端
         ├── router/modules/           # 四轨道独立路由模块（互不冲突）
         └── views/                    # auth / common + 四轨道独立业务视图目录
@@ -147,3 +148,14 @@ bash scripts/setup-hooks.sh
 - 后端与守卫测试：`cd backend && pytest -v` 以及 `pytest scripts/test_sdd_guard.py -v`
 - 前端类型与构建：`cd frontend && npm run build`
 - OpenSpec 严格校验：`openspec validate --all --strict`
+
+## 四、前端统一视觉风格与设计令牌规范
+
+为避免四条并行业务线页面风格割裂，全站统一冻结以下视觉基线（已写入 `openspec/config.yaml` 与 `.github/CODEOWNERS`）：
+
+| 规范项 | 统一标准 | 使用方式（禁止硬编码散落色值） |
+|---|---|---|
+| **常规业务主色调** | 政务蓝白清爽风（主色 `#1677ff`，页面灰底 `#f3f5f8`，表头/统计条淡蓝底 `#eef2ff`） | 统一使用 `frontend/src/assets/tokens.css` 中的 `var(--sc-*)`，Element Plus 主色已全局自动覆写 |
+| **语义状态色彩** | 进行中/初审蓝 `#2563eb`、通过绿 `#16a34a`、待审/复审/整改橙 `#d97706`、未通过/退回红 `#dc2626` | 论文 12 态一律直接复用公共组件 `<StatusTag :status="row.status" />` |
+| **页面标题与布局** | 左蓝竖条标题 + 统计条 + 筛选栏 + 淡蓝表头斑马纹表格 + 分页栏 | 顶部统一用 `<PageHeader title="..." />`，列表/表单页直接复用 `common.css` 的 `.sc-stat-strip`、`.sc-filter-bar`、`.sc-table`、`.sc-pagination-bar`、`.sc-split-workspace`、`.sc-form-container` |
+| **数据大屏专属风** | 深空青蓝科技政务风（仅限评估院端 `DashboardView.vue`） | 统一使用 `--sc-screen-*` 变量及 `frontend/src/assets/echarts-theme.ts` 导出的 `SC_SCREEN_CHART_COLORS` 与 `SC_SCREEN_BASE_OPTION` |
