@@ -1,0 +1,27 @@
+#!/bin/sh
+# OpenSpec SDD pre-commit 守卫：拦截暂存区混改 Spec 与代码及轨道目录越界
+
+resolve_python() {
+  if [ -x "./backend/.venv/Scripts/python.exe" ]; then
+    echo "./backend/.venv/Scripts/python.exe"
+    return 0
+  fi
+  if [ -x "./backend/.venv/bin/python" ]; then
+    echo "./backend/.venv/bin/python"
+    return 0
+  fi
+  for cand in python3 python; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PYTHON_BIN="$(resolve_python)" || {
+  echo "[SDD Hook] 未找到可用 Python 解释器，请先创建 backend/.venv 或将 Python 3.11+ 加入 PATH。" >&2
+  exit 1
+}
+
+exec "$PYTHON_BIN" scripts/sdd_guard.py check-pre-commit

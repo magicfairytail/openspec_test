@@ -1,0 +1,77 @@
+# ==============================================================================
+# CODEOWNERS — 目录隔离与评审权限隔离配置
+# 说明：
+# 1. Spec 规格目录与工程规范由架构师 / PM / 测试负责人必审（Agent 仅可提议，严禁自批）
+# 2. 四条全栈并行轨道各自指定模块负责人必审，防止跨轨道越界修改
+# 3. 请将下方占位注释中的 @magicfairytail 替换为对应同事的真实 GitHub 用户名或 Team
+# ==============================================================================
+
+# 默认兜底负责人
+*                                               @magicfairytail
+
+# ------------------------------------------------------------------------------
+# 1. OpenSpec 规范与治理红线（Spec PR 必须由 Spec 负责人人工评审批准）
+# ------------------------------------------------------------------------------
+/openspec/                                      @magicfairytail
+/openspec/config.yaml                           @magicfairytail
+/openspec/specs/                                @magicfairytail
+/openspec/changes/                              @magicfairytail
+/.agents/                                       @magicfairytail
+/.github/                                       @magicfairytail
+/.githooks/                                     @magicfairytail
+/scripts/                                       @magicfairytail
+
+# ------------------------------------------------------------------------------
+# 2. Wave 0 公共底座与冻结表结构（变更须经架构师与跨轨道联合评审）
+# ------------------------------------------------------------------------------
+/deploy/                                        @magicfairytail
+/backend/alembic/                               @magicfairytail
+/backend/alembic.ini                            @magicfairytail
+/backend/pyproject.toml                         @magicfairytail
+/backend/app/main.py                            @magicfairytail
+/backend/app/core/                              @magicfairytail
+/backend/app/db/                                @magicfairytail
+/backend/app/models/                            @magicfairytail
+/backend/app/schemas/                           @magicfairytail
+/backend/app/modules/auth/                      @magicfairytail
+/frontend/package.json                          @magicfairytail
+/frontend/vite.config.ts                        @magicfairytail
+/frontend/src/components/                       @magicfairytail
+/frontend/src/stores/                           @magicfairytail
+/frontend/src/types/                            @magicfairytail
+/frontend/src/utils/                            @magicfairytail
+/frontend/src/router/index.ts                   @magicfairytail
+/frontend/src/router/guard.ts                   @magicfairytail
+/frontend/src/router/modules/index.ts           @magicfairytail
+/frontend/src/views/auth/                       @magicfairytail
+
+# ------------------------------------------------------------------------------
+# 3. Wave 1 四条全栈并行业务线（后续可直接替换为各模块负责人 @username）
+# ------------------------------------------------------------------------------
+# Track 1: 四川省评估院端（省级统筹/账号中心/指标/抽检/复审审批/数据大屏）
+/backend/app/modules/institute/                 @magicfairytail
+/backend/tests/test_institute.py                @magicfairytail
+/frontend/src/api/institute.ts                  @magicfairytail
+/frontend/src/views/institute/                  @magicfairytail
+/frontend/src/router/modules/institute.ts       @magicfairytail
+
+# Track 2: 学校教务处端（学校信息/二级学院管理/校审队列/全校结果/复审与整改下发）
+/backend/app/modules/academic_affairs/          @magicfairytail
+/backend/tests/test_academic_affairs.py         @magicfairytail
+/frontend/src/api/academicAffairs.ts            @magicfairytail
+/frontend/src/views/academic_affairs/           @magicfairytail
+/frontend/src/router/modules/academicAffairs.ts @magicfairytail
+
+# Track 3: 学校二级学院端（论文填报/CSV导入/退回重报/本院结果导出/整改提交）
+/backend/app/modules/college/                   @magicfairytail
+/backend/tests/test_college.py                  @magicfairytail
+/frontend/src/api/college.ts                    @magicfairytail
+/frontend/src/views/college/                    @magicfairytail
+/frontend/src/router/modules/college.ts         @magicfairytail
+
+# Track 4: 专家与专家组组长评审端（专家档案/自动手动推送/左右分栏评审/汇总反馈高校）
+/backend/app/modules/expert/                    @magicfairytail
+/backend/tests/test_expert.py                   @magicfairytail
+/frontend/src/api/expert.ts                     @magicfairytail
+/frontend/src/views/expert/                     @magicfairytail
+/frontend/src/router/modules/expert.ts          @magicfairytail

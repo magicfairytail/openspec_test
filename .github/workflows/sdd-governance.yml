@@ -1,0 +1,89 @@
+name: SDD Three-Layer Isolation & Quality Gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  sdd-isolation-gate:
+    name: 目录/双PR/原子提交隔离守卫
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run SDD PR isolation & commit atomicity guard
+        run: |
+          python scripts/sdd_guard.py check-pr \
+            --base "${{ github.event.pull_request.base.sha }}" \
+            --head "${{ github.event.pull_request.head.sha }}" \
+            --branch "${{ github.head_ref }}"
+
+  openspec-validate:
+    name: OpenSpec 严格规范校验
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate all OpenSpec specs and changes strictly
+        run: npx --yes @fission-ai/openspec@latest validate --all --strict
+
+  backend-tests:
+    name: 后端与守卫自动化测试 (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: pip install -e "backend[dev]"
+
+      - name: Run SDD guard tests
+        run: pytest scripts/test_sdd_guard.py -v
+
+      - name: Run backend pytest suite
+        working-directory: backend
+        run: pytest -v
+
+  frontend-build:
+    name: 前端类型检查与构建 (vue-tsc + vite build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run TypeScript check and production build
+        working-directory: frontend
+        run: npm run build
