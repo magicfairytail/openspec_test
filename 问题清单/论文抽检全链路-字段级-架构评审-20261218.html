@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>四川省评估院本科论文抽检系统 · 全链路字段级架构评审 · 2026-12-18</title>
+<style>
+  :root{
+    --bg:#f5f7fa; --surface:#ffffff; --surface-muted:#eef2f7; --surface-2:#f8fafc;
+    --border:#d9e1ec; --border-strong:#b8c6d9;
+    --text:#16202e; --text-muted:#56657a; --text-faint:#8a97a9;
+    --brand:#1d4ed8; --brand-dark:#1e3a8a; --brand-soft:#e8effc;
+    --http:#0f766e; --db:#b45309; --state:#7c3aed; --rbac:#be185d; --field:#0369a1;
+    --red:#b42318; --red-soft:#fef3f2; --amber:#b45309; --amber-soft:#fffbeb;
+    --green:#15803d; --green-soft:#eefbf2;
+    --radius:9px; --radius-card:13px;
+    --shadow:0 1px 2px rgba(16,24,40,.05),0 8px 26px rgba(16,24,40,.06);
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.65;-webkit-font-smoothing:antialiased}
+  a{color:var(--brand-dark);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .page{max-width:1340px;margin:0 auto;padding:30px 26px 80px}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;font:600 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--brand-dark);background:var(--brand-soft);border:1px solid #c9d9f7;border-radius:999px;padding:7px 11px}
+  h1{font-size:29px;line-height:1.25;letter-spacing:-.02em;margin:15px 0 8px;font-weight:750}
+  .subtitle{color:var(--text-muted);max-width:1000px;margin:0;font-size:15px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+  .meta span{border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:5px 11px;font-size:12px;color:var(--text-muted)}
+  .meta span b{color:var(--text);font-weight:650}
+  h2{font-size:20px;margin:44px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--border);letter-spacing:-.01em}
+  h2 .n{color:var(--brand);font:700 14px var(--mono);margin-right:9px}
+  h3{font-size:15px;margin:24px 0 10px;color:var(--brand-dark)}
+  p{margin:9px 0}
+  code{font-family:var(--mono);font-size:12.5px;background:var(--surface-muted);border:1px solid var(--border);border-radius:5px;padding:1px 5px;color:#0b3a8a}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card);box-shadow:var(--shadow);padding:18px 20px;margin:14px 0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  @media(max-width:980px){.grid2,.grid3,.grid4{grid-template-columns:1fr}}
+  .kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px}
+  .kpi .v{font:750 24px var(--mono);color:var(--brand-dark)}
+  .kpi .l{font-size:12px;color:var(--text-muted);margin-top:3px}
+  .kpi.red .v{color:var(--red)} .kpi.amber .v{color:var(--amber)} .kpi.green .v{color:var(--green)}
+  .verdict{border-left:4px solid var(--brand);background:linear-gradient(180deg,#f8fbff,#fff)}
+  .verdict.warn{border-left-color:var(--red);background:linear-gradient(180deg,#fff6f5,#fff)}
+  .pill{display:inline-block;font:600 11px var(--mono);border-radius:999px;padding:2px 8px;border:1px solid transparent;white-space:nowrap}
+  .pill.code{color:var(--http);background:#e7f6f4;border-color:#bfe6e1}
+  .pill.design{color:var(--state);background:#f2eaff;border-color:#e0d0f7}
+  .pill.open{color:var(--red);background:var(--red-soft);border-color:#f4c7c1}
+  .pill.done{color:var(--green);background:var(--green-soft);border-color:#c4ecd2}
+  .pill.frozen{color:var(--brand-dark);background:var(--brand-soft);border-color:#c9d9f7}
+  table{width:100%;border-collapse:collapse;font-size:12.8px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin:10px 0}
+  th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{background:var(--surface-muted);font-weight:650;color:var(--text-muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  td code{font-size:11.8px}
+  .scroll{overflow-x:auto}
+  .note{font-size:12px;color:var(--text-muted);margin-top:6px}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--text-muted);margin:8px 0}
+  .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .flow{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card);padding:8px 6px;overflow-x:auto;box-shadow:var(--shadow)}
+  .step{display:grid;grid-template-columns:40px 1fr;gap:0;margin:0;padding:0}
+  .step .no{font:700 13px var(--mono);color:#fff;background:var(--brand);width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:14px 0 0 6px}
+  .step.red .no{background:var(--red)} .step.amber .no{background:var(--amber)} .step.green .no{background:var(--green)}
+  .step .body{border-left:2px solid var(--border);padding:12px 16px 16px;margin-left:3px}
+  .step:last-child .body{border-left-color:transparent}
+  .step .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px}
+  .step .hd strong{font-size:14.5px}
+  .step .ep{font:600 12px var(--mono);color:var(--http);background:#eef8f7;border:1px solid #cfeae7;border-radius:5px;padding:2px 7px}
+  .fields{font-size:12.6px;color:var(--text)}
+  .fields b{color:var(--text-muted);font-weight:600}
+  .kv{display:inline-block;margin:2px 6px 2px 0}
+  .tagline{font-size:12px;color:var(--text-muted)}
+  .severity{font-weight:700}
+  .sev-p0{color:var(--red)} .sev-p1{color:var(--amber)} .sev-ok{color:var(--green)}
+  .sm{font-size:12px}
+  .ref{font:11.5px var(--mono);color:var(--text-faint)}
+  .callout{border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;margin:10px 0;font-size:13px;background:var(--surface-2)}
+  .callout.red{border-color:#f0c4bf;background:var(--red-soft)}
+  .callout.green{border-color:#c4ecd2;background:var(--green-soft)}
+  .callout.amber{border-color:#f3dda6;background:var(--amber-soft)}
+  .toc{columns:2;font-size:13px}
+  .toc a{display:block;padding:2px 0}
+  .mono{font-family:var(--mono)}
+  .footer{margin-top:50px;border-top:1px solid var(--border);padding-top:16px;font-size:12px;color:var(--text-faint)}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="eyebrow">FIELD-LEVEL ARCHITECTURE REVIEW · 设计态 + 实现态双轨</div>
+  <h1>四川省评估院本科论文抽检系统<br>全链路 · 字段级架构评审</h1>
+  <p class="subtitle">以《需求说明书问题清单》（A1–D6）与盘古 OpenSpec 四轨方案（Wave 0 + 4 changes）为输入，对现有代码基线做字段级核对。目标：把未决跨轨道契约显式化，作为 Wave 1 冻结会的评审材料。标注 <span class="pill code">代码事实</span> 的条目可在源码中逐行核验；标注 <span class="pill design">设计契约</span> 的条目来自 design.md，尚未实现；标注 <span class="pill open">待确认/冲突</span> 的条目必须在冻结前决策。</p>
+  <div class="meta">
+    <span>生成日期 <b>2026-12-18</b></span>
+    <span>基线 <b>openspec_test/</b></span>
+    <span>输入 <b>需求规格说明书 v2.0 · 问题清单 · OpenSpec 4 changes</b></span>
+    <span>状态 <b>设计态为主，骨架已落地</b></span>
+    <span>方法 <b>字段级静态核对 + 双轨标注</b></span>
+  </div>
+
+  <div class="card verdict warn">
+    <h3 style="margin-top:0">总评结论</h3>
+    <p><b>架构合理，契约未闭合；骨架可核验，全链尚在纸面。</b>Wave 0 的 18 张表、12 态状态机、5 角色 RBAC、三级数据范围、统一信封与错误码均已落地为代码（<span class="pill code">代码事实</span>），这一点与同事问题清单里"A1 令牌失效 / B13 锁定字段"的担忧不同——代码已用 <code>pwd_sig</code> 与 <code>failed_login_count/locked_until</code> 解决，详见第 10 节校准表。</p>
+    <p>但全链路的关键字段契约仍有 <b>8 处</b> 处于 <span class="pill open">待确认/冲突</span>：模板版本与选择、同校回避数据来源、PDF 依赖与预览、访问量数据源、复审/轮次重置、整改闭环终点、通知通道、抽检批次明细。这些若不冻结就开工，四条轨道会在"看似权威、实则把未决问题写成既定事实"的文档上各自实现——与问题清单/学习文档反复强调的"509 条测试全过、真机一用就卡"是同一类结构性风险。</p>
+  </div>
+
+  <div class="grid4">
+    <div class="kpi"><div class="v">18</div><div class="l">数据表（模型已定义）</div></div>
+    <div class="kpi"><div class="v">12</div><div class="l">论文生命周期状态</div></div>
+    <div class="kpi"><div class="v">44</div><div class="l">已规划 REST 端点</div></div>
+    <div class="kpi red"><div class="v">8</div><div class="l">冻结前待决契约</div></div>
+  </div>
+
+  <h2><span class="n">§1</span>术语与参与方</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3 style="margin-top:0">五角色（<span class="pill code">代码事实</span>）</h3>
+      <table>
+        <tr><th>角色</th><th>枚举值</th><th>数据范围</th></tr>
+        <tr><td>评估院管理员</td><td><code>institute_admin</code></td><td>全省</td></tr>
+        <tr><td>学校教务处</td><td><code>academic_affairs</code></td><td>本校</td></tr>
+        <tr><td>二级学院</td><td><code>college</code></td><td>本院</td></tr>
+        <tr><td>专家组组长</td><td><code>expert_leader</code></td><td>本人派发任务</td></tr>
+        <tr><td>普通评审专家</td><td><code>expert</code></td><td>本人任务</td></tr>
+      </table>
+      <p class="ref">enums.py:6-11 · deps.py:126-153</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">状态码与子状态（<span class="pill code">代码事实</span>）</h3>
+      <p class="sm">论文主状态 12 态：<code>DRAFT</code> → <code>PENDING_SCHOOL</code> → <code>SUBMITTED</code> → <code>SAMPLED</code> → <code>REVIEWING</code> → <code>REVIEWED_PENDING</code> → <code>PASSED</code>/<code>FAILED</code>，支线 <code>RETURNED</code>/<code>RECHECK_APPLIED</code>/<code>RECTIFYING</code>/<code>RECTIFIED</code>。</p>
+      <p class="sm">派发任务：<code>pending/draft/submitted</code> · 复审：<code>pending/approved/rejected</code> · 整改：<code>pending/submitted/closed</code> · 评审类型：<code>initial/recheck</code> · 等级：<code>A/B/C/D</code>。</p>
+      <p class="ref">enums.py:14-67</p>
+    </div>
+  </div>
+
+  <h2><span class="n">§2</span>主干全链路（角色泳道）</h2>
+  <div class="legend">
+    <span><i style="background:var(--brand)"></i>评估院</span>
+    <span><i style="background:var(--http)"></i>教务处</span>
+    <span><i style="background:var(--field)"></i>二级学院</span>
+    <span><i style="background:var(--state)"></i>专家 / 组长</span>
+    <span><i style="background:var(--red)"></i>缺口/未决</span>
+  </div>
+  <div class="flow">
+  <svg viewBox="0 0 1280 610" width="100%" role="img" aria-label="论文抽检全链路泳道图">
+    <defs>
+      <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#64748b"/></marker>
+      <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#b42318"/></marker>
+    </defs>
+    <g font-family="-apple-system,PingFang SC,sans-serif" font-size="12">
+      <!-- lane labels -->
+      <rect x="0" y="0" width="1280" height="34" fill="#eef2f7"/>
+      <text x="14" y="22" font-size="13" font-weight="700" fill="#56657a">角色泳道</text>
+      <text x="150" y="22" fill="#1e3a8a">评估院(蓝)</text>
+      <text x="360" y="22" fill="#0f766e">教务处(青)</text>
+      <text x="570" y="22" fill="#0369a1">二级学院(蓝)</text>
+      <text x="800" y="22" fill="#7c3aed">专家/组长(紫)</text>
+      <text x="1060" y="22" fill="#b42318">产品闭环缺口(红虚线)</text>
+
+      <!-- node helper via rect+text -->
+      <g>
+        <!-- row1 y=70 -->
+        <rect x="150" y="56" width="180" height="52" rx="8" fill="#e8effc" stroke="#1d4ed8"/>
+        <text x="164" y="76" font-weight="700" fill="#1e3a8a">① 建教务处账号</text>
+        <text x="164" y="94" font-size="11" fill="#56657a">自动建 schools 空壳</text>
+
+        <rect x="360" y="56" width="180" height="52" rx="8" fill="#e7f6f4" stroke="#0f766e"/>
+        <text x="374" y="76" font-weight="700" fill="#0f766e">② 首登完善学校</text>
+        <text x="374" y="94" font-size="11" fill="#56657a">profile_completed=true</text>
+
+        <rect x="150" y="140" width="180" height="52" rx="8" fill="#e8effc" stroke="#1d4ed8"/>
+        <text x="164" y="160" font-weight="700" fill="#1e3a8a">③ 抽检规则/批次</text>
+        <text x="164" y="178" font-size="11" fill="#56657a">ceil(N×比例/100)</text>
+
+        <rect x="570" y="140" width="180" height="52" rx="8" fill="#e0f2fe" stroke="#0369a1"/>
+        <text x="584" y="160" font-weight="700" fill="#0369a1">④ 学院建草稿+上传</text>
+        <text x="584" y="178" font-size="11" fill="#56657a">main_thesis 必填</text>
+
+        <rect x="360" y="140" width="180" height="52" rx="8" fill="#e7f6f4" stroke="#0f766e"/>
+        <text x="374" y="160" font-weight="700" fill="#0f766e">⑤ 校审通过/退回</text>
+        <text x="374" y="178" font-size="11" fill="#56657a">PENDING_SCHOOL→SUBMITTED</text>
+
+        <rect x="800" y="140" width="180" height="52" rx="8" fill="#f2eaff" stroke="#7c3aed"/>
+        <text x="814" y="160" font-weight="700" fill="#7c3aed">⑥ 组长派发专家</text>
+        <text x="814" y="178" font-size="11" fill="#56657a">专业匹配+同校回避</text>
+
+        <rect x="800" y="226" width="180" height="52" rx="8" fill="#f2eaff" stroke="#7c3aed"/>
+        <text x="814" y="246" font-weight="700" fill="#7c3aed">⑦ 专家评分提交</text>
+        <text x="814" y="264" font-size="11" fill="#56657a">item_scores→total→grade</text>
+
+        <rect x="800" y="312" width="180" height="52" rx="8" fill="#f2eaff" stroke="#7c3aed"/>
+        <text x="814" y="332" font-weight="700" fill="#7c3aed">⑧ 组长反馈推送</text>
+        <text x="814" y="350" font-size="11" fill="#56657a">PASSED / FAILED</text>
+
+        <rect x="570" y="312" width="180" height="52" rx="8" fill="#e0f2fe" stroke="#0369a1"/>
+        <text x="584" y="332" font-weight="700" fill="#0369a1">⑨ 学院查看结果</text>
+        <text x="584" y="350" font-size="11" fill="#56657a">feedbacks.summary</text>
+
+        <rect x="360" y="312" width="180" height="52" rx="8" fill="#e7f6f4" stroke="#0f766e"/>
+        <text x="374" y="332" font-weight="700" fill="#0f766e">⑩ 复审申请/整改下发</text>
+        <text x="374" y="350" font-size="11" fill="#56657a">FAILED 二选一</text>
+
+        <rect x="150" y="312" width="180" height="52" rx="8" fill="#e8effc" stroke="#1d4ed8"/>
+        <text x="164" y="332" font-weight="700" fill="#1e3a8a">⑪ 复审审批</text>
+        <text x="164" y="350" font-size="11" fill="#56657a">approved→SAMPLED</text>
+
+        <rect x="570" y="398" width="180" height="52" rx="8" fill="#e0f2fe" stroke="#0369a1"/>
+        <text x="584" y="418" font-weight="700" fill="#0369a1">⑫ 学院整改提交</text>
+        <text x="584" y="436" font-size="11" fill="#56657a">RECTIFYING→RECTIFIED</text>
+
+        <!-- red dashed gap nodes -->
+        <rect x="1060" y="312" width="196" height="52" rx="8" fill="#fef3f2" stroke="#b42318" stroke-dasharray="5 4"/>
+        <text x="1072" y="332" font-weight="700" fill="#b42318">G1 整改验收缺失</text>
+        <text x="1072" y="350" font-size="11" fill="#b42318">RECTIFIED 是终态,无关闭人</text>
+
+        <rect x="1060" y="398" width="196" height="52" rx="8" fill="#fef3f2" stroke="#b42318" stroke-dasharray="5 4"/>
+        <text x="1072" y="418" font-weight="700" fill="#b42318">G2 通知通道缺失</text>
+        <text x="1072" y="436" font-size="11" fill="#b42318">无消息表,推送=写状态</text>
+
+        <rect x="1060" y="226" width="196" height="52" rx="8" fill="#fef3f2" stroke="#b42318" stroke-dasharray="5 4"/>
+        <text x="1072" y="246" font-weight="700" fill="#b42318">G3 同校回避无源</text>
+        <text x="1072" y="264" font-size="11" fill="#b42318">expert_profiles.school_id</text>
+
+        <rect x="1060" y="140" width="196" height="52" rx="8" fill="#fef3f2" stroke="#b42318" stroke-dasharray="5 4"/>
+        <text x="1072" y="160" font-weight="700" fill="#b42318">G4 批次明细缺失</text>
+        <text x="1072" y="178" font-size="11" fill="#b42318">无 sampling_batch_items</text>
+      </g>
+      <!-- arrows -->
+      <g stroke="#64748b" stroke-width="1.6" fill="none" marker-end="url(#ar)">
+        <line x1="330" y1="82" x2="360" y2="82"/>
+        <line x1="450" y1="108" x2="450" y2="140"/>
+        <line x1="330" y1="166" x2="360" y2="166"/>
+        <line x1="540" y1="166" x2="570" y2="166"/>
+        <line x1="660" y1="166" x2="740" y2="166"/><line x1="740" y1="166" x2="740" y2="166"/>
+        <line x1="740" y1="166" x2="800" y2="166"/>
+        <line x1="890" y1="192" x2="890" y2="226"/>
+        <line x1="890" y1="278" x2="890" y2="312"/>
+        <line x1="800" y1="338" x2="750" y2="338"/>
+        <line x1="570" y1="338" x2="540" y2="338"/>
+        <line x1="360" y1="338" x2="330" y2="338"/>
+        <line x1="240" y1="364" x2="240" y2="398"/>
+        <line x1="570" y1="424" x2="540" y2="424"/><line x1="540" y1="424" x2="540" y2="414"/>
+        <line x1="540" y1="414" x2="540" y2="414"/>
+      </g>
+      <g stroke="#b42318" stroke-width="1.4" stroke-dasharray="4 3" fill="none" marker-end="url(#arr)">
+        <line x1="750" y1="338" x2="1060" y2="338"/>
+        <line x1="750" y1="424" x2="1060" y2="424"/>
+        <line x1="980" y1="252" x2="1060" y2="252"/>
+        <line x1="330" y1="166" x2="1060" y2="166" opacity="0"/>
+      </g>
+      <text x="14" y="490" font-size="11" fill="#8a97a9">注：红色虚线节点为产品闭环缺口，非已实现功能；实线箭头为 design.md 已定义的目标流转，部分尚未编码。</text>
+      <text x="14" y="510" font-size="11" fill="#8a97a9">"复审批准 → 重新抽检 → 重新派发"形成第二轮（review_type=recheck, feedback_version+1）；整改与复审在 FAILED 后二选一且不可撤销。</text>
+      <text x="14" y="530" font-size="11" fill="#b42318">关键：DRAFT 同时允许 →PENDING_SCHOOL 与 RETURNED→DRAFT/→PENDING_SCHOOL 两条路径并存（B1 未决）。</text>
+      <text x="14" y="570" font-size="12" font-weight="700" fill="#16202e">图例说明：节点内为"状态/动作"，灰色小字为关键字段。字段级明细见 §3。</text>
+    </g>
+  </svg>
+  </div>
+
+  <h2><span class="n">§3</span>字段级时序（每步接口 / 字段 / 副作用 / 越权校验）</h2>
+  <p class="note"><span class="pill code">代码事实</span> 表示端点/字段已在当前代码或已冻结 spec 中；<span class="pill design">设计契约</span> 表示来自 design.md，尚未编码；<span class="pill open">待确认/冲突</span> 表示字段契约有缺口。</p>
+
+  <div class="card">
+  <div class="step"><div class="no">0</div><div class="body">
+    <div class="hd"><strong>登录与令牌签发</strong><span class="ep">POST /api/v1/auth/login</span><span class="pill code">代码事实</span></div>
+    <p class="fields"><b>req：</b><code>{ username, password, remember_me? }</code>。<b>resp：</b><code>{ access_token, refresh_token, token_type:"Bearer", expires_in }</code>。</p>
+    <p class="fields"><b>副作用：</b>bcrypt 校验密码 → <code>create_access_token</code> 写入 <code>sub / role / pwd_sig / typ / iat / exp</code> Claim；<code>refresh</code> 多写 <code>rem</code>；更新 <code>last_login_at</code>、重置 <code>failed_login_count=0</code>。</p>
+    <p class="fields"><b>越权/风控：</b><code>failed_login_count>=5</code> 且 <code>locked_until>now</code> → 40100；首次登录专家/教务处可登录但受 onboarding 守卫限制。</p>
+    <p class="ref">auth/router.py:31-33 · security.py:132-181 · org_user.py:69-71</p>
+  </div></div>
+
+  <div class="step"><div class="no">1</div><div class="body">
+    <div class="hd"><strong>评估院建教务处账号（同步建学校空壳）</strong><span class="ep">POST /api/v1/institute/accounts</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req：</b><code>{ username, real_name, role:"academic_affairs", phone?, email?, initial_password, school_code?, school_name? }</code>。</p>
+    <p class="fields"><b>副作用：</b><code>sys_users(role, school_id, is_first_login=true)</code> + <code>schools(school_code, school_name, profile_completed=false)</code>。</p>
+    <p class="fields"><b>冲突 <span class="pill open">A5</span>：</b>design 的 mitigation 是"建号建空壳、首登补全"，与同事清单建议一致；但需求文档原文"建号即录全"与首登补全权责仍需在 Spec 写明以谁为准。</p>
+    <p class="ref">evaluation-institute-portal/design.md:25,74</p>
+  </div></div>
+
+  <div class="step"><div class="no">2</div><div class="body">
+    <div class="hd"><strong>教务处首登完善学校信息</strong><span class="ep">GET/PUT /api/v1/academic-affairs/school-profile</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req(PUT)：</b><code>{ province, city_address, school_name, student_count(&gt;0) }</code>。<b>resp：</b>更新后学校信息 + <code>is_first_login:false</code>。</p>
+    <p class="fields"><b>守卫：</b><code>require_roles(ACADEMIC_AFFAIRS, allow_first_login=True)</code>；<code>resolve_onboarding_type</code> 对教务处返回 <code>"school_profile"</code> → 40301 引导。</p>
+    <p class="fields"><b>待确认 <span class="pill open">P1-5</span>：</b>重置密码会置 <code>is_first_login=true</code>，教务处会被再次要求完善学校信息（<code>deps.py:41-48</code> 只看 is_first_login）。需拆分"首次完善资料"与"必须改密"。</p>
+    <p class="ref">academic-affairs-management/design.md:24-25 · deps.py:41-48,95-107</p>
+  </div></div>
+
+  <div class="step"><div class="no">3</div><div class="body">
+    <div class="hd"><strong>学院账号创建（教务处端 / 评估院端）</strong><span class="ep">POST /api/v1/academic-affairs/college-accounts</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req：</b><code>{ college_id, username, real_name, phone?, email?, initial_password }</code>。<b>resp：</b><code>CollegeAccountItem</code>（手机号脱敏）。</p>
+    <p class="fields"><b>越权：</b>学院必须属于本校，否则 40300；账号/手机/邮箱重复 → 40900。</p>
+    <p class="fields"><b>冲突 <span class="pill open">A6</span>：</b><code>college</code> 角色不在 <code>resolve_onboarding_type</code> 分支内（<code>deps.py:44-48</code>），重置密码置 <code>is_first_login=true</code> 后既无守卫也无引导入口，初始密码可长期使用。</p>
+    <p class="ref">academic-affairs-management/design.md:30 · deps.py:41-48</p>
+  </div></div>
+
+  <div class="step"><div class="no">4</div><div class="body">
+    <div class="hd"><strong>学院创建论文草稿 + CSV 导入</strong><span class="ep">POST /api/v1/college/theses · .../import-csv</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req：</b><code>{ title, department?, major, class_name?, student_name, student_no, abstract?, plagiarism_rate? }</code>。<b>resp：</b><code>CollegeThesisDetail(status:"DRAFT", thesis_code 唯一)</code>。</p>
+    <p class="fields"><b>副作用：</b><code>theses(school_id, college_id, uploader_user_id, status=DRAFT)</code>。</p>
+    <p class="fields"><b>待确认 <span class="pill open">P1-4</span>：</b>CSV 重复导入会重复建草稿；<code>student_no</code> 无唯一约束（<code>thesis.py:65</code>）。需定义"学院+学号+题目"去重或导入批次号。</p>
+    <p class="ref">college-submission/design.md:24,28 · thesis.py:56-76</p>
+  </div></div>
+
+  <div class="step"><div class="no">5</div><div class="body">
+    <div class="hd"><strong>上传主文档 / 附件</strong><span class="ep">POST /api/v1/college/theses/{id}/files</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req：</b>multipart <code>file</code> + <code>file_role</code>(<code>main_thesis</code>|<code>attachment</code>)。<b>resp：</b><code>ThesisFileItem(object_key, original_name, file_size, sha256)</code>。</p>
+    <p class="fields"><b>存储字段：</b><code>thesis_files(file_role, original_name, object_key, mime_type, file_size, sha256, uploaded_by)</code>；白名单 <code>.pdf/.doc/.docx/.zip</code>，50MB 上限。</p>
+    <p class="fields"><b>冲突 <span class="pill open">A3</span>：</b>白名单含 <code>.doc/.docx</code>，但专家端要求 <code>preview-pdf</code> 在线预览；非 PDF 主文档无法按 PDF 预览。需主文档限 PDF 或补 Office→PDF 转换。</p>
+    <p class="ref">storage.py:18,50-64 · college-submission/design.md:26 · expert-review-and-feedback/design.md:39</p>
+  </div></div>
+
+  <div class="step"><div class="no">6</div><div class="body">
+    <div class="hd"><strong>学院提交校审</strong><span class="ep">POST /api/v1/college/theses/{id}/submit</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req：</b><code>{}</code>（服务端校验存在 <code>main_thesis</code>）。<b>resp：</b><code>{ thesis_id, status:"PENDING_SCHOOL" }</code>。</p>
+    <p class="fields"><b>守卫：</b><code>assert_thesis_transition(DRAFT→PENDING_SCHOOL, COLLEGE)</code>；缺主文档 → 40000。</p>
+    <p class="ref">state_machine.py:8-10 · college-submission/design.md:27</p>
+  </div></div>
+
+  <div class="step"><div class="no">7</div><div class="body">
+    <div class="hd"><strong>教务处校级审核（批量通过 / 退回）</strong><span class="ep">POST /api/v1/academic-affairs/theses/batch-approve · /{id}/return</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req：</b><code>{ thesis_ids:[...] }</code> 或 <code>{ reason }</code>。<b>resp：</b><code>{ approved_count, thesis_ids }</code> / <code>{ thesis_id, status:"RETURNED" }</code>。</p>
+    <p class="fields"><b>副作用：</b><code>PENDING_SCHOOL→SUBMITTED</code> 写 <code>submitted_at</code>；退回写 <code>school_review_comment</code>。</p>
+    <p class="fields"><b>审计缺口 <span class="pill open">P1-6</span>：</b>design.md 未定义审核/退回必须写 <code>audit_logs</code>；大屏 traffic_stats 又依赖 audit_logs（见 step 17）。</p>
+    <p class="ref">academic-affairs-management/design.md:33-34 · governance.py:71-87</p>
+  </div></div>
+
+  <div class="step"><div class="no">8</div><div class="body">
+    <div class="hd"><strong>评估院配置抽检规则与生成批次</strong><span class="ep">PUT /api/v1/institute/sampling-rule · POST .../sampling-batches/generate</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req(规则)：</b><code>{ rule_name?, sample_ratio(1..100), region_filter?, school_filter?, major_filter? }</code>。<b>req(生成)：</b><code>{ rule_id? }</code>。</p>
+    <p class="fields"><b>副作用：</b><code>sampling_batches(batch_code, rule_id, sample_ratio, filter_snapshot_json, total_candidates, sampled_count, created_by)</code>；命中论文 <code>theses.sampling_batch_id</code> + <code>SUBMITTED→SAMPLED</code>。</p>
+    <p class="fields"><b>待确认 <span class="pill open">A4 / B2 / P1-7</span>：</b><code>region_filter</code> 是字符串而 <code>schools</code> 无行政编码（A4）；<code>filter_snapshot_json</code> 存了规则快照但无 <code>sampling_batch_items</code> 明细表，抽中清单不可审计（B2）；<code>ORDER BY RAND()</code> 在万级数据性能未定义（P1-7）。</p>
+    <p class="ref">thesis.py:15-43 · evaluation-institute-portal/design.md:31-34,59-63</p>
+  </div></div>
+
+  <div class="step"><div class="no">9</div><div class="body">
+    <div class="hd"><strong>组长派发专家（专业匹配 + 同校回避）</strong><span class="ep">GET .../available-experts · POST .../dispatch</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req：</b><code>{ thesis_id, dispatch_mode:"auto"|"manual", expert_user_ids?, auto_count?(默认2) }</code>。<b>resp：</b><code>{ thesis_id, round_no, assigned_expert_ids, thesis_status:"REVIEWING" }</code>。</p>
+    <p class="fields"><b>副作用：</b><code>review_assignments(thesis_id, expert_user_id, assigned_by, dispatch_mode, review_type, round_no, status=pending, assigned_at)</code>；唯一约束 <code>uq_review_assign_thesis_expert_round(提交通...)</code> 防重。</p>
+    <p class="fields"><b>冲突 <span class="pill open">P0-3 / B8</span>：</b>design 要求 <code>expert_profiles.school_id != thesis.school_id</code>，但该字段 nullable 且 seed 未填写（<code>seed.py:90</code>）、专家首登表单也无"所属高校" → 规则永远无法命中；匹配专家不足无降级策略，论文永久停 <code>SAMPLED</code>。</p>
+    <p class="ref">review.py:53-69 · org_user.py:90 · seed.py:90 · expert-review-and-feedback/design.md:48-50,537</p>
+  </div></div>
+
+  <div class="step"><div class="no">10</div><div class="body">
+    <div class="hd"><strong>专家预览 / 下载 / 保存草稿</strong><span class="ep">GET .../preview-pdf · .../download-bundle · POST .../save-draft</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req(draft)：</b><code>{ rubric_id, veto_political, veto_academic, veto_reason?, comment, item_scores:[{ rubric_item_id, score, remark? }] }</code>。</p>
+    <p class="fields"><b>字段映射：</b><code>review_records(rubric_id, veto_*, total_score, grade, comment, is_draft=true)</code> + <code>review_item_scores(record_id, rubric_item_id, score, remark)</code>。</p>
+    <p class="fields"><b>越权：</b>仅本人任务可见（<code>40300</code>）；已提交再存草稿 → <code>40901</code>。</p>
+    <p class="ref">expert-review-and-feedback/design.md:37-42 · review.py:72-104</p>
+  </div></div>
+
+  <div class="step"><div class="no">11</div><div class="body">
+    <div class="hd"><strong>专家正式提交 + 自动汇总</strong><span class="ep">POST /api/v1/expert/assignments/{id}/submit</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req：</b>同 step 10。<b>resp：</b><code>{ assignment_status:"submitted", total_score, grade, thesis_status }</code>。</p>
+    <p class="fields"><b>规则（字段级）：</b>一票否决 → <code>total_score=0.00, grade="D"</code>；否则逐项 <code>0<=score<=item.max_score</code> 累加，阈值 <code>&gt;=90 A / &gt;=75 B / &gt;=60 C / &lt;60 D</code>，优先取 <code>special_grade_rule_json</code>。全员 <code>submitted</code> 后写 <code>theses.avg_score = round(sum/N,2)</code> 与 <code>final_grade</code>。</p>
+    <p class="fields"><b>冲突 <span class="pill open">B4 / P0-8</span>：</b>若一人否决、另一人 65 分，则 <code>avg_score=65</code> 而 <code>final_grade=D</code>，页面出现"65 分 / D 级"自相矛盾；需定义否决优先并强制 <code>avg_score=0</code>。</p>
+    <p class="fields"><b>冲突 <span class="pill open">B14</span>：</b>未定义二级要素漏填校验，专家可提交不完整评分（design 写了"未全填"42200，但 Spec scenario 未固化）。</p>
+    <p class="ref">expert-review-and-feedback/design.md:41-42,89-95 · thesis.py:71-72</p>
+  </div></div>
+
+  <div class="step"><div class="no">12</div><div class="body">
+    <div class="hd"><strong>组长反馈推送高校</strong><span class="ep">POST /api/v1/expert/leader/results/{id}/feedback</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req：</b><code>{ summary_comment }</code>。<b>resp：</b><code>{ feedback_id, thesis_status:"PASSED"|"FAILED", feedback_pushed:true }</code>。</p>
+    <p class="fields"><b>副作用：</b><code>school_feedbacks(thesis_id, leader_user_id, round_no, summary_comment, avg_score_snapshot, grade_snapshot, status_snapshot, pushed_at)</code>；<code>REVIEWED_PENDING→PASSED/FAILED</code>；<code>feedback_pushed=true</code> 后禁重复推送。</p>
+    <p class="fields"><b>待确认 <span class="pill open">B10 / P0-8</span>：</b><code>round_no</code> 公式定为 <code>feedback_version+1</code>，但 <code>feedback_version</code> 初值需明确为 0（<code>thesis.py:75</code> 已是 0），且 <code>review_assignments.round_no</code> 独立默认 1，两者需对齐；复审批准后需重置 <code>review_type/feedback_version/feedback_pushed</code>。</p>
+    <p class="ref">governance.py:15-30 · review.py:67 · expert-review-and-feedback/design.md:54</p>
+  </div></div>
+
+  <div class="step"><div class="no">13</div><div class="body">
+    <div class="hd"><strong>学院查看结果 / 整改提交</strong><span class="ep">GET .../results/{id} · POST .../rectifications/{id}/respond</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>resp：</b>论文详情 + 附件列表 + 退回原因 + 最新组长总结 + 整改状态。</p>
+    <p class="fields"><b>req(整改)：</b><code>{ response_note, file? }</code>。<b>resp：</b><code>{ rectification_id, status:"submitted", thesis_status:"RECTIFIED" }</code>。</p>
+    <p class="fields"><b>字段：</b><code>rectification_records(thesis_id, school_id, college_id, issued_by, issue_note, status, response_note, submitted_by, submitted_at)</code>。</p>
+    <p class="fields"><b>冲突 <span class="pill open">C1 / P1-3</span>：</b><code>RECTIFIED</code> 是终态，无教务处/评估院"验收/关闭"动作，<code>status=closed</code> 从未使用，且不能退回重改 → 整改闭环无终点。</p>
+    <p class="ref">governance.py:52-68 · college-submission/design.md:31,33-34</p>
+  </div></div>
+
+  <div class="step"><div class="no">14</div><div class="body">
+    <div class="hd"><strong>复审申请与评估院审批</strong><span class="ep">POST .../theses/{id}/recheck · POST /institute/rechecks/{id}/decide</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>req：</b><code>{ reason }</code> / <code>{ decision:"approved"|"rejected", decision_comment }</code>。<b>resp：</b><code>{ recheck_id, thesis_status:"RECHECK_APPLIED" }</code>。</p>
+    <p class="fields"><b>字段：</b><code>recheck_requests(thesis_id, school_id, applicant_user_id, reason, status, reviewer_user_id, decision_comment, decided_at)</code>。</p>
+    <p class="fields"><b>冲突 <span class="pill open">C3 / B11</span>：</b>复审无次数上限、无冷却期，<code>FAILED→复审→FAILED</code> 可无限循环；<code>review_type</code> 同时落在 <code>theses</code>(<code>thesis.py:69</code>) 与 <code>review_assignments</code>(<code>review.py:66</code>)，多轮历史轮次类型需以 assignment 为准。</p>
+    <p class="ref">governance.py:33-49 · academic-affairs-management/design.md:39 · evaluation-institute-portal/design.md:36,59-63</p>
+  </div></div>
+
+  <div class="step"><div class="no">15</div><div class="body">
+    <div class="hd"><strong>单篇 PDF 评议报告导出</strong><span class="ep">GET /academic-affairs/results/{id}/export-pdf · /college/.../export-pdf</span><span class="pill open">待确认/冲突</span></div>
+    <p class="fields"><b>resp：</b><code>application/pdf</code> 二进制流。</p>
+    <p class="fields"><b>冲突 <span class="pill open">P0-1 / D4</span>：</b>两个 track 的任务都要求实现 <code>pdf_exporter.py</code>，但 <code>backend/pyproject.toml</code> 无任何 PDF 依赖，且"轨道不改公共文件"的红线使实施阻塞；中文需 CJK 字体；两轨各写一套违反复用原则。建议 Wave 0.5 统一加依赖与共享渲染器。</p>
+    <p class="fields"><b>冲突 <span class="pill open">A3</span>：</b>教务处 proposal 写"附件下载预览"，但 design 只有结果详情与 PDF 导出，缺主文档/附件下载或预览端点 → 教务处无法打开论文正文做校审。</p>
+    <p class="ref">academic-affairs-management/design.md:37-38,70-72 · college-submission/design.md:32</p>
+  </div></div>
+
+  <div class="step"><div class="no">16</div><div class="body">
+    <div class="hd"><strong>数据大屏</strong><span class="ep">GET /api/v1/institute/dashboard/overview</span><span class="pill design">设计契约</span></div>
+    <p class="fields"><b>resp：</b><code>{ kpi, traffic_stats, monthly_trend, school_ranking, plagiarism_distribution, grade_distribution, recent_batches }</code>。</p>
+    <p class="fields"><b>统计口径：</b><code>pass_rate = passed/(passed+failed)*100</code>（分母 0 返回 0.0）；<code>traffic_stats</code> 基于 <code>audit_logs</code> 统计近 1h/当日/当月/当年。</p>
+    <p class="fields"><b>冲突 <span class="pill open">A2 / P0-6</span>：</b>登录/刷新/页面访问不写 audit_logs，auth 模块无审计写入；<code>audit_logs</code> 仅有 <code>(actor_user_id, created_at)</code> 索引，按时间聚合会扫表 → 大屏"访问量"实际只有零星业务操作量。建议改名"业务操作量"或补 access log + created_at 索引。</p>
+    <p class="ref">evaluation-institute-portal/design.md:37,65-71 · governance.py:74</p>
+  </div></div>
+
+  <div class="step red"><div class="no">17</div><div class="body">
+    <div class="hd"><strong>通知 / 消息（应贯穿 step 7/12/13/14）</strong><span class="pill open">完全缺失</span></div>
+    <p class="fields"><b>问题 <span class="pill open">C6 / P1-1</span>：</b>设计里"推送"只写数据库状态（<code>feedback_pushed</code>），无消息表、无站内信/短信/邮件通道。专家不知道有新任务、学校不知道有反馈、学院不知道有整改。</p>
+    <p class="fields"><b>决策点：</b>确认"列表可见"是否算推送；否则补 <code>notifications</code> 表与发送通道（注意生产验证码网关同样未实现，step 18）。</p>
+    <p class="ref">全四轨 design.md（均无消息表）</p>
+  </div></div>
+
+  <div class="step amber"><div class="no">18</div><div class="body">
+    <div class="hd"><strong>生产验证码网关</strong><span class="ep">verification_provider = "sms_smtp"</span><span class="pill open">运行态缺口</span></div>
+    <p class="fields"><b>问题 <span class="pill open">P0-7 / D4 / B12</span>：</b><code>get_verification_provider()</code> 仅实现 <code>mock</code>，配 <code>sms_smtp</code> 直接 <code>raise RuntimeError</code>（<code>verification.py:41-47</code>）。专家绑定手机/邮箱、忘记密码在非开发环境不可用。TTL=300s、冷却=60s 已实现，但换绑场景策略需统一。</p>
+    <p class="ref">verification.py:25-26,41-47 · config.py:39-40</p>
+  </div></div>
+  </div>
+
+  <h2><span class="n">§4</span>HTTP 接口契约总表（44 端点）</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>方法</th><th>路径</th><th>角色守卫</th><th>关键请求字段</th><th>关键响应字段</th></tr>
+    <tr><td colspan="5" style="background:var(--brand-soft);font-weight:700;color:var(--brand-dark)">认证（已实现 · 代码事实）</td></tr>
+    <tr><td>POST</td><td><code>/api/v1/auth/login</code></td><td>公开</td><td>username, password, remember_me?</td><td>access_token, refresh_token, expires_in</td></tr>
+    <tr><td>POST</td><td><code>/api/v1/auth/refresh</code></td><td>公开</td><td>refresh_token</td><td>access_token, expires_in</td></tr>
+    <tr><td>POST</td><td><code>/api/v1/auth/logout</code></td><td>已登录</td><td>—</td><td>logged_out:true</td></tr>
+    <tr><td>GET</td><td><code>/api/v1/auth/me</code></td><td>已登录</td><td>—</td><td>CurrentUser 全字段</td></tr>
+    <tr><td>POST</td><td><code>/api/v1/auth/change-password</code></td><td>已登录</td><td>old, new, confirm</td><td>changed:true</td></tr>
+    <tr><td>POST</td><td><code>/api/v1/auth/password/strength</code></td><td>公开</td><td>password</td><td>level, passed, hints</td></tr>
+    <tr><td>POST</td><td><code>/api/v1/auth/forgot-password/send-code</code></td><td>公开</td><td>channel, target</td><td>sent:true, ttl_seconds</td></tr>
+    <tr><td>POST</td><td><code>/api/v1/auth/forgot-password/reset</code></td><td>公开</td><td>channel, target, code, new_password</td><td>reset:true</td></tr>
+    <tr><td colspan="5" style="background:var(--brand-soft);font-weight:700;color:var(--brand-dark)">评估院 · Track 1（设计契约）</td></tr>
+    <tr><td>GET/POST</td><td><code>/institute/accounts</code></td><td>INSTITUTE_ADMIN</td><td>role, keyword, status, page, page_size / 建号字段</td><td>PageData[AccountItem]</td></tr>
+    <tr><td>PUT</td><td><code>/institute/accounts/{id}</code></td><td>INSTITUTE_ADMIN</td><td>real_name?, role?, status?, major_field?</td><td>AccountItem</td></tr>
+    <tr><td>POST</td><td><code>/institute/accounts/{id}/reset-password</code></td><td>INSTITUTE_ADMIN</td><td>new_initial_password</td><td>reset:true, is_first_login:true</td></tr>
+    <tr><td>GET/POST</td><td><code>/institute/rubrics</code></td><td>INSTITUTE_ADMIN</td><td>rubric_name, discipline_category, max_score, special_grade_rule_json, is_default, items[]</td><td>RubricDetail[items]</td></tr>
+    <tr><td>PUT</td><td><code>/institute/rubrics/{id}</code></td><td>INSTITUTE_ADMIN</td><td>同上 + status</td><td>RubricDetail</td></tr>
+    <tr><td>GET/PUT</td><td><code>/institute/sampling-rule</code></td><td>INSTITUTE_ADMIN</td><td>sample_ratio(1..100), region_filter?, school_filter?, major_filter?</td><td>SamplingRuleDetail</td></tr>
+    <tr><td>POST</td><td><code>/institute/sampling-batches/generate</code></td><td>INSTITUTE_ADMIN</td><td>rule_id?</td><td>batch_id, total_candidates, sampled_count, thesis_ids</td></tr>
+    <tr><td>GET</td><td><code>/institute/sampling-batches</code></td><td>INSTITUTE_ADMIN</td><td>page, page_size</td><td>PageData[SamplingBatchItem]</td></tr>
+    <tr><td>GET</td><td><code>/institute/rechecks</code></td><td>INSTITUTE_ADMIN</td><td>status?, school_id?, keyword?, page, page_size</td><td>PageData[RecheckItem]</td></tr>
+    <tr><td>POST</td><td><code>/institute/rechecks/{id}/decide</code></td><td>INSTITUTE_ADMIN</td><td>decision, decision_comment</td><td>recheck_id, status, thesis_status, review_type</td></tr>
+    <tr><td>GET</td><td><code>/institute/dashboard/overview</code></td><td>INSTITUTE_ADMIN</td><td>year?</td><td>kpi, traffic_stats, ...（见 step 16）</td></tr>
+    <tr><td colspan="5" style="background:var(--brand-soft);font-weight:700;color:var(--brand-dark)">教务处 · Track 2（设计契约）</td></tr>
+    <tr><td>GET/PUT</td><td><code>/academic-affairs/school-profile</code></td><td>ACADEMIC_AFFAIRS(allow_first_login)</td><td>province, city_address, school_name, student_count</td><td>学校信息 + is_first_login:false</td></tr>
+    <tr><td>GET/POST</td><td><code>/academic-affairs/colleges</code></td><td>ACADEMIC_AFFAIRS</td><td>keyword?, status?, page, page_size / 学院字段</td><td>PageData[CollegeItem]</td></tr>
+    <tr><td>PUT</td><td><code>/academic-affairs/colleges/{id}</code></td><td>ACADEMIC_AFFAIRS</td><td>college_name?, contact_name?, contact_phone?, status?</td><td>CollegeItem</td></tr>
+    <tr><td>GET/POST</td><td><code>/academic-affairs/college-accounts</code></td><td>ACADEMIC_AFFAIRS</td><td>college_id, username, real_name, phone?, email?, initial_password</td><td>PageData[CollegeAccountItem]</td></tr>
+    <tr><td>PUT</td><td><code>/academic-affairs/college-accounts/{id}</code></td><td>ACADEMIC_AFFAIRS</td><td>real_name?, status?, reset_password?</td><td>CollegeAccountItem</td></tr>
+    <tr><td>GET</td><td><code>/academic-affairs/theses/audit-queue</code></td><td>ACADEMIC_AFFAIRS</td><td>college_id?, major?, keyword?, page, page_size</td><td>PageData[ThesisAuditItem]（本校 PENDING_SCHOOL）</td></tr>
+    <tr><td>POST</td><td><code>/academic-affairs/theses/batch-approve</code></td><td>ACADEMIC_AFFAIRS</td><td>thesis_ids[]</td><td>approved_count, thesis_ids</td></tr>
+    <tr><td>POST</td><td><code>/academic-affairs/theses/{id}/return</code></td><td>ACADEMIC_AFFAIRS</td><td>reason</td><td>thesis_id, status:"RETURNED"</td></tr>
+    <tr><td>GET</td><td><code>/academic-affairs/results/summary</code></td><td>ACADEMIC_AFFAIRS</td><td>—</td><td>6 项计数</td></tr>
+    <tr><td>GET</td><td><code>/academic-affairs/results</code></td><td>ACADEMIC_AFFAIRS</td><td>college_id?, status?, keyword?, page, page_size</td><td>PageData[SchoolThesisResultItem]</td></tr>
+    <tr><td>GET</td><td><code>/academic-affairs/results/{id}</code></td><td>ACADEMIC_AFFAIRS</td><td>—</td><td>详情 + 附件 + 组长总结 + 复审/整改状态</td></tr>
+    <tr><td>GET</td><td><code>/academic-affairs/results/{id}/export-pdf</code></td><td>ACADEMIC_AFFAIRS</td><td>—</td><td>application/pdf</td></tr>
+    <tr><td>POST</td><td><code>/academic-affairs/theses/{id}/recheck</code></td><td>ACADEMIC_AFFAIRS</td><td>reason</td><td>recheck_id, thesis_status:"RECHECK_APPLIED"</td></tr>
+    <tr><td>POST</td><td><code>/academic-affairs/theses/{id}/rectify</code></td><td>ACADEMIC_AFFAIRS</td><td>issue_note</td><td>rectification_id, thesis_status:"RECTIFYING"</td></tr>
+    <tr><td colspan="5" style="background:var(--brand-soft);font-weight:700;color:var(--brand-dark)">二级学院 · Track 3（设计契约）</td></tr>
+    <tr><td>POST/PUT</td><td><code>/college/theses[/{id}]</code></td><td>COLLEGE</td><td>title, department?, major, class_name?, student_name, student_no, abstract?, plagiarism_rate?</td><td>CollegeThesisDetail(DRAFT)</td></tr>
+    <tr><td>POST</td><td><code>/college/theses/{id}/files</code></td><td>COLLEGE</td><td>multipart: file, file_role</td><td>ThesisFileItem</td></tr>
+    <tr><td>POST</td><td><code>/college/theses/{id}/submit</code></td><td>COLLEGE</td><td>{}</td><td>thesis_id, status:"PENDING_SCHOOL"</td></tr>
+    <tr><td>POST</td><td><code>/college/theses/import-csv</code></td><td>COLLEGE</td><td>UTF-8 CSV</td><td>imported_count, failed_rows[]</td></tr>
+    <tr><td>GET</td><td><code>/college/results/summary</code></td><td>COLLEGE</td><td>—</td><td>uploaded/reviewed/returned/rectifying_total</td></tr>
+    <tr><td>GET</td><td><code>/college/results</code></td><td>COLLEGE</td><td>keyword?, status?(含 group 别名), page, page_size</td><td>PageData[CollegeThesisItem]</td></tr>
+    <tr><td>GET</td><td><code>/college/results/{id}</code></td><td>COLLEGE</td><td>—</td><td>详情 + 附件 + 退回原因 + 组长总结 + 整改状态</td></tr>
+    <tr><td>GET</td><td><code>/college/results/{id}/export-pdf</code></td><td>COLLEGE</td><td>—</td><td>application/pdf</td></tr>
+    <tr><td>GET</td><td><code>/college/rectifications</code></td><td>COLLEGE</td><td>status?, page, page_size</td><td>PageData[RectificationItem]</td></tr>
+    <tr><td>POST</td><td><code>/college/rectifications/{id}/respond</code></td><td>COLLEGE</td><td>response_note, file?</td><td>rectification_id, status:"submitted", thesis_status:"RECTIFIED"</td></tr>
+    <tr><td colspan="5" style="background:var(--brand-soft);font-weight:700;color:var(--brand-dark)">专家 / 组长 · Track 4（设计契约）</td></tr>
+    <tr><td>GET/POST</td><td><code>/expert/profile</code></td><td>EXPERT/LEADER(allow_first_login)</td><td>real_name, organization, title, bank_card, bank_name, id_card, old/new/confirm_password</td><td>脱敏档案</td></tr>
+    <tr><td>POST</td><td><code>/expert/onboarding</code></td><td>EXPERT/LEADER(allow_first_login)</td><td>同 profile + 密码</td><td>completed:true, relogin_required:true</td></tr>
+    <tr><td>PUT</td><td><code>/expert/profile</code></td><td>EXPERT/LEADER</td><td>real_name?, organization?, title?, major_field?, bank_card?, bank_name?, id_card?</td><td>脱敏档案</td></tr>
+    <tr><td>POST</td><td><code>/expert/profile/send-bind-code</code></td><td>EXPERT/LEADER</td><td>channel, target</td><td>sent:true, ttl_seconds:300</td></tr>
+    <tr><td>POST</td><td><code>/expert/profile/bind-contact</code></td><td>EXPERT/LEADER</td><td>channel, target, code</td><td>脱敏联系方式</td></tr>
+    <tr><td>GET</td><td><code>/expert/assignments</code></td><td>EXPERT</td><td>title?, major?, status?, page, page_size</td><td>PageData[ExpertAssignmentItem]（仅本人）</td></tr>
+    <tr><td>GET</td><td><code>/expert/assignments/{id}</code></td><td>EXPERT</td><td>—</td><td>任务详情 + 模板 + 草稿/提交记录</td></tr>
+    <tr><td>GET</td><td><code>/expert/assignments/{id}/preview-pdf</code></td><td>EXPERT</td><td>—</td><td>inline PDF 流</td></tr>
+    <tr><td>GET</td><td><code>/expert/assignments/{id}/download-bundle</code></td><td>EXPERT</td><td>—</td><td>ZIP 流</td></tr>
+    <tr><td>POST</td><td><code>/expert/assignments/{id}/save-draft</code></td><td>EXPERT</td><td>rubric_id, veto_*, comment, item_scores[]</td><td>assignment_status:"draft"</td></tr>
+    <tr><td>POST</td><td><code>/expert/assignments/{id}/submit</code></td><td>EXPERT</td><td>同上</td><td>assignment_status:"submitted", total_score, grade, thesis_status</td></tr>
+    <tr><td>GET</td><td><code>/expert/leader/dispatch-pool</code></td><td>EXPERT_LEADER</td><td>title?, major?, page, page_size</td><td>PageData[DispatchPoolItem]（SAMPLED）</td></tr>
+    <tr><td>GET</td><td><code>/expert/leader/available-experts</code></td><td>EXPERT_LEADER</td><td>thesis_id, major?</td><td>过滤同校后的专家列表</td></tr>
+    <tr><td>POST</td><td><code>/expert/leader/dispatch</code></td><td>EXPERT_LEADER</td><td>thesis_id, dispatch_mode, expert_user_ids?, auto_count?</td><td>thesis_id, round_no, assigned_expert_ids, thesis_status:"REVIEWING"</td></tr>
+    <tr><td>GET</td><td><code>/expert/leader/results</code></td><td>EXPERT_LEADER</td><td>status?, review_type?, title?, page, page_size</td><td>PageData[LeaderResultItem]（含 feedback_pushed）</td></tr>
+    <tr><td>GET</td><td><code>/expert/leader/results/{id}</code></td><td>EXPERT_LEADER</td><td>—</td><td>汇总 + 本轮专家明细 + 附件</td></tr>
+    <tr><td>GET</td><td><code>/expert/leader/results/{id}/download-bundle</code></td><td>EXPERT_LEADER</td><td>—</td><td>ZIP 流</td></tr>
+    <tr><td>POST</td><td><code>/expert/leader/results/{id}/feedback</code></td><td>EXPERT_LEADER</td><td>summary_comment</td><td>feedback_id, thesis_status, feedback_pushed:true</td></tr>
+  </table>
+  </div>
+  <p class="note">统一响应信封 <code>{code, message, data}</code>；分页 <code>{items, total, page, page_size}</code>（page 默认 1，page_size 默认 20 上限 100）；错误码 40000/40002/40100/40300/40301/40400/40900/40901/42200/50300/50000。来源：<code>openspec/specs/platform-contracts/spec.md</code> · <code>exceptions.py</code>。</p>
+
+  <h2><span class="n">§5</span>数据表 → 字段级映射（18 张）</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>表</th><th>归属</th><th>关键字段（含类型/默认值）</th><th>索引 / 约束</th></tr>
+    <tr><td><code>schools</code></td><td>组织</td><td>school_code(uq), school_name, province(默认"四川省"), city_address, student_count, profile_completed, status</td><td>ix_schools_province_city(province, city_address)</td></tr>
+    <tr><td><code>colleges</code></td><td>组织</td><td>school_id(fk), college_code, college_name, contact_name, contact_phone, status</td><td>uq_colleges_school_code(school_id, college_code)</td></tr>
+    <tr><td><code>sys_users</code></td><td>身份</td><td>username(uq), phone_enc/phone_hash(uq), email(uq), password_hash(bcrypt), role, school_id?, college_id?, real_name, is_first_login, status, failed_login_count(0), locked_until?, last_login_at?</td><td>ix_sys_users_role_org(role, school_id, college_id)</td></tr>
+    <tr><td><code>expert_profiles</code></td><td>专家</td><td>user_id(uq), real_name, organization, school_id?(同校回避), title, major_field, bank_card_enc/bank_name, id_card_enc/id_card_hash, profile_completed</td><td>ix_expert_profiles_major_field · ix_expert_profiles_school_id</td></tr>
+    <tr><td><code>verification_codes</code></td><td>安全</td><td>user_id?, channel(sms/email), target, purpose(bind_phone/bind_email/reset_pwd), code_hash, expires_at, used_at</td><td>ix_verification_codes_lookup(target, purpose, expires_at)</td></tr>
+    <tr><td><code>sampling_rules</code></td><td>抽检</td><td>rule_name, sample_ratio(Numeric5,2), region_filter?, school_filter?, major_filter?, is_active, updated_by</td><td>ix_sampling_rules_is_active</td></tr>
+    <tr><td><code>sampling_batches</code></td><td>抽检</td><td>batch_code(uq), rule_id(fk), sample_ratio(快照), filter_snapshot_json(Text), total_candidates, sampled_count, created_by</td><td>—（缺 batch_items 明细）</td></tr>
+    <tr><td><code>theses</code></td><td>论文</td><td>thesis_code(uq), school_id, college_id, uploader_user_id, title, department, major, class_name, student_name, student_no, abstract, plagiarism_rate?, status(默认DRAFT), review_type(默认initial), sampling_batch_id?, avg_score?, final_grade?, school_review_comment?, feedback_pushed(false), feedback_version(0), submitted_at?</td><td>ix_theses_org_status(school_id,college_id,status) · ix_theses_major_status · ix_theses_sampling_batch_id</td></tr>
+    <tr><td><code>thesis_files</code></td><td>论文</td><td>thesis_id, file_role(main_thesis/attachment/rectification), original_name, object_key(uq), mime_type, file_size, sha256, uploaded_by</td><td>ix_thesis_files_thesis_role(thesis_id, file_role)</td></tr>
+    <tr><td><code>review_rubrics</code></td><td>评审</td><td>rubric_name, discipline_category(默认"通用本科类"), max_score(100), special_grade_rule_json(Text), is_default, status(1启用), created_by</td><td>ix_review_rubrics_category_status(discipline_category, status)</td></tr>
+    <tr><td><code>review_rubric_items</code></td><td>评审</td><td>rubric_id, level1_name, level1_weight, level2_name, level2_description, max_score, sort_order</td><td>ix_review_rubric_items_rubric_sort(rubric_id, sort_order)</td></tr>
+    <tr><td><code>review_assignments</code></td><td>评审</td><td>thesis_id, expert_user_id, assigned_by, dispatch_mode(manual), review_type(initial), round_no(默认1), status(pending), assigned_at?</td><td>uq_review_assign_thesis_expert_round(thesis_id,expert_user_id,round_no) · ix_review_assignments_expert_status</td></tr>
+    <tr><td><code>review_records</code></td><td>评审</td><td>assignment_id(uq), rubric_id, veto_political(false), veto_academic(false), veto_reason?, total_score?, grade?, comment, is_draft(true), submitted_at?</td><td>—</td></tr>
+    <tr><td><code>review_item_scores</code></td><td>评审</td><td>record_id, rubric_item_id, score(Numeric5,2), remark</td><td>uq_review_item_scores_record_item(record_id, rubric_item_id)</td></tr>
+    <tr><td><code>school_feedbacks</code></td><td>反馈</td><td>thesis_id, leader_user_id, round_no(默认1), summary_comment, avg_score_snapshot?, grade_snapshot?, status_snapshot, pushed_at</td><td>ix_school_feedbacks_thesis_round(thesis_id, round_no)</td></tr>
+    <tr><td><code>recheck_requests</code></td><td>复审</td><td>thesis_id, school_id, applicant_user_id, reason, status(pending), reviewer_user_id?, decision_comment?, decided_at?</td><td>ix_recheck_requests_thesis_status · ix_recheck_requests_school_status</td></tr>
+    <tr><td><code>rectification_records</code></td><td>整改</td><td>thesis_id, school_id, college_id, issued_by, issue_note, status(pending/submitted/closed), response_note?, submitted_by?, submitted_at?</td><td>ix_rectification_records_college_status(college_id, status)</td></tr>
+    <tr><td><code>audit_logs</code></td><td>审计</td><td>actor_user_id?, actor_role, action, resource_type, resource_id, ip_address, request_path, detail_json, created_at(继承)</td><td>ix_audit_logs_actor_created(actor_user_id, created_at) · ix_audit_logs_resource</td></tr>
+  </table>
+  </div>
+  <p class="note">均为 <code>TimestampMixin(created_at, updated_at)</code>；MySQL InnoDB / utf8mb4 / utf8mb4_unicode_ci；PK/FK 为 BIGINT UNSIGNED（SQLite 退化为 INTEGER）。来源：<code>backend/app/models/{thesis,review,org_user,governance}.py</code> · <code>db/base.py</code>。</p>
+
+  <h2><span class="n">§6</span>状态机（论文 12 态 + 流转角色）</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>当前状态</th><th>目标状态</th><th>允许角色</th><th>触发动作 / 写入字段</th></tr>
+    <tr><td>DRAFT</td><td>PENDING_SCHOOL</td><td>COLLEGE</td><td>学院提交（需 main_thesis）</td></tr>
+    <tr><td>PENDING_SCHOOL</td><td>SUBMITTED</td><td>ACADEMIC_AFFAIRS</td><td>校审通过 → submitted_at</td></tr>
+    <tr><td>PENDING_SCHOOL</td><td>RETURNED</td><td>ACADEMIC_AFFAIRS</td><td>退回 → school_review_comment</td></tr>
+    <tr><td>RETURNED</td><td>DRAFT / PENDING_SCHOOL</td><td>COLLEGE</td><td>改后暂存或直接重提（双路径并存 <span class="pill open">B1</span>）</td></tr>
+    <tr><td>SUBMITTED</td><td>SAMPLED</td><td>INSTITUTE_ADMIN</td><td>抽检命中 → sampling_batch_id</td></tr>
+    <tr><td>SAMPLED</td><td>REVIEWING</td><td>EXPERT_LEADER</td><td>派发 → review_assignments</td></tr>
+    <tr><td>REVIEWING</td><td>REVIEWED_PENDING</td><td>EXPERT / EXPERT_LEADER</td><td>全部 submitted（系统自动，角色标注存疑 <span class="pill open">B3</span>）</td></tr>
+    <tr><td>REVIEWED_PENDING</td><td>PASSED / FAILED</td><td>EXPERT_LEADER</td><td>组长反馈 → school_feedbacks + feedback_pushed</td></tr>
+    <tr><td>FAILED</td><td>RECHECK_APPLIED</td><td>ACADEMIC_AFFAIRS</td><td>复审申请 → recheck_requests</td></tr>
+    <tr><td>FAILED</td><td>RECTIFYING</td><td>ACADEMIC_AFFAIRS</td><td>整改下发 → rectification_records</td></tr>
+    <tr><td>RECHECK_APPLIED</td><td>SAMPLED / FAILED</td><td>INSTITUTE_ADMIN</td><td>审批 approved/rejected（approved 重置 review_type/feedback_version）</td></tr>
+    <tr><td>RECTIFYING</td><td>RECTIFIED</td><td>COLLEGE</td><td>整改提交（终态，无验收 <span class="pill open">C1</span>）</td></tr>
+    <tr><td>PASSED / RECTIFIED</td><td>—</td><td>—</td><td>终态</td></tr>
+  </table>
+  </div>
+  <p class="note">守卫实现：<code>assert_thesis_transition()</code> 非法跳步 → 40901，角色越权 → 40300（<code>state_machine.py:59-75</code>）。子状态机：派发 <code>pending→draft→submitted</code>、整改 <code>pending→submitted→closed</code>（closed 未使用）、复审 <code>pending→approved/rejected</code>。</p>
+
+  <h2><span class="n">§7</span>权限 × 数据范围矩阵</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>能力</th><th>INSTITUTE_ADMIN</th><th>ACADEMIC_AFFAIRS</th><th>COLLEGE</th><th>EXPERT_LEADER</th><th>EXPERT</th></tr>
+    <tr><td>全省数据可见</td><td class="sev-ok">✓</td><td>本校</td><td>本院</td><td>本人任务</td><td>本人任务</td></tr>
+    <tr><td>建教务处/专家账号</td><td class="sev-ok">✓</td><td>仅学院账号</td><td>—</td><td>—</td><td>—</td></tr>
+    <tr><td>配置抽检规则/批次</td><td class="sev-ok">✓</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+    <tr><td>校审通过/退回</td><td>—</td><td class="sev-ok">✓</td><td>—</td><td>—</td><td>—</td></tr>
+    <tr><td>上传论文/整改</td><td>—</td><td>—</td><td class="sev-ok">✓</td><td>—</td><td>—</td></tr>
+    <tr><td>派发专家</td><td>—</td><td>—</td><td>—</td><td class="sev-ok">✓</td><td>—</td></tr>
+    <tr><td>评分提交</td><td>—</td><td>—</td><td>—</td><td class="sev-ok">✓（组长可评）</td><td class="sev-ok">✓</td></tr>
+    <tr><td>反馈高校</td><td>—</td><td>—</td><td>—</td><td class="sev-ok">✓</td><td>—</td></tr>
+    <tr><td>复审审批</td><td class="sev-ok">✓</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+    <tr><td>首次登录守卫</td><td>—</td><td>school_profile</td><td class="sev-p0">无（A6）</td><td>expert_profile_and_password</td><td>expert_profile_and_password</td></tr>
+  </table>
+  </div>
+  <p class="note">范围校验函数：<code>assert_school_scope()</code>（评估院放行，教务处/学院限本校）、<code>assert_college_scope()</code>（学院严格限本院）。专家侧"仅看本人任务"由查询条件保证，非独立范围函数。来源：<code>deps.py:126-153</code>。</p>
+
+  <h2><span class="n">§8</span>评分与报告合成（字段级数据血缘）</h2>
+  <div class="card">
+    <p class="fields"><b>链路：</b><code>review_rubrics(discipline_category, max_score, special_grade_rule_json)</code> → <code>review_rubric_items(level1_name, level1_weight, level2_name, max_score)</code> → 专家填 <code>review_item_scores(rubric_item_id, score)</code> → 汇总 <code>review_records(total_score, grade, veto_*)</code> → 全员提交汇总 <code>theses(avg_score, final_grade)</code> → 组长 <code>school_feedbacks(round_no, summary_comment, avg_score_snapshot, grade_snapshot)</code> → 导出 PDF。</p>
+    <p class="fields"><b>模板选择缺口 <span class="pill open">P0-2 / B5 / B11</span>：</b>系统可配置多套模板（<code>通用本科类/临床医学类/护理学类</code>），但 <code>theses</code> 无 <code>discipline_category</code>、<code>review_assignments</code> 无 <code>rubric_id</code> → 无法知道某篇论文该用哪套；Track 4 只"取启用中的默认模板"。另指标模板用"优秀/良好/一般/不合格"，评审用 A/B/C/D，两套等级无映射结构。</p>
+    <p class="fields"><b>版本缺口 <span class="pill open">P0-2</span>：</b><code>review_records.rubric_id</code> 与 <code>review_item_scores.rubric_item_id</code> 引用可编辑模板定义；评估院改/删指标后历史评分指向被改定义，审计说不清当时标准。需"被引用模板不可原地改，只可复制新版本/停用"或将指标快照进评分记录。</p>
+    <p class="fields"><b>PDF 合成缺口 <span class="pill open">P0-1</span>：</b>无 PDF 依赖、无 CJK 字体、无共享渲染器；两轨各写一套导出器。建议在 Wave 0.5 统一 <code>pdf.py</code> + 字体 + 依赖。</p>
+  </div>
+
+  <h2><span class="n">§9</span>并发模型与 MySQL 语义</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3 style="margin-top:0">已设计的防重手段</h3>
+      <ul class="sm">
+        <li>派发唯一约束 <code>uq_review_assign_thesis_expert_round</code></li>
+        <li>反馈前置校验 <code>status==REVIEWED_PENDING &amp;&amp; feedback_pushed==false</code>（事务内）</li>
+        <li>评分项唯一约束 <code>uq_review_item_scores_record_item</code></li>
+        <li>账号/手机/邮箱/学院代码唯一约束</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">未验证的运行态 <span class="pill open">P0-5</span></h3>
+      <ul class="sm">
+        <li>测试夹具用 SQLite（<code>conftest.py:23</code>），忽略 <code>SELECT ... FOR UPDATE</code>、字符集、事务并发语义</li>
+        <li>抽检防重、批量审核、专家提交、复审并发写未在 MySQL 验证</li>
+        <li>Alembic <code>upgrade head</code> 未在真实迁移验证</li>
+        <li>建议 CI 加 MySQL 8 service + 一组并发集成测试</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2><span class="n">§10</span>评审校准：同事清单 × Claude 输出 × 代码事实</h2>
+  <p class="note">这一节回答"Claude 输出是否正确"。结论：方向正确、覆盖大部分高危项，但它是"方案层评审"而非"需求文档审计"，且有几处因未读代码而误判。下表给出逐条校准。</p>
+  <div class="scroll">
+  <table>
+    <tr><th>编号</th><th>清单原始担忧</th><th>代码/设计实况</th><th>判定</th></tr>
+    <tr><td><b>A1</b></td><td>旧令牌立即失效无 token_version/吊销表，无状态 JWT 做不到</td><td>JWT Claim 含 <code>pwd_sig = sha256(password_hash)[:12]</code>（<code>security.py:43-45</code>），每次请求比对当前 hash（<code>deps.py:89-90</code>），改密/重置后旧令牌立即失效；禁用走 <code>status!=1</code> 校验</td><td><span class="pill done">已解决（非 P0）</span> 需把 pwd_sig 机制补入需求文档 §6</td></tr>
+    <tr><td><b>A2</b></td><td>大屏访问量无数据源</td><td>大屏 traffic_stats 基于 audit_logs，但登录/读请求不写审计；audit_logs 无独立 created_at 索引</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>A3</b></td><td>白名单含 doc/docx 但专家端要 PDF 预览</td><td>ALLOWED_EXTENSIONS={pdf,doc,docx,zip}（<code>storage.py:18</code>），preview-pdf 仅 PDF</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>A4</b></td><td>按地区抽取但无行政编码</td><td><code>region_filter:String(128)</code>，schools 仅 province/city_address 文本，无编码</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>A5</b></td><td>建号建校 vs 首登填校权责重复</td><td>design mitigation 明确"建号建空壳 profile_completed=false，首登补全"，与建议一致</td><td><span class="pill done">设计已对齐</span> 需写入 Spec 定稿</td></tr>
+    <tr><td><b>A6</b></td><td>学院无首登守卫，重置后初始密码可用</td><td><code>resolve_onboarding_type</code> 无 COLLEGE 分支（<code>deps.py:44-48</code>）</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>B1</b></td><td>RETURNED 双路径并存</td><td>状态机 <code>RETURNED→{DRAFT, PENDING_SCHOOL}</code>（<code>state_machine.py:15-18</code>）</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>B2</b></td><td>无批次明细表</td><td>仅有 sampling_batches，无 sampling_batch_items</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>B3</b></td><td>REVIEWED_PENDING 角色写 expert/leader</td><td>状态机确为 <code>frozenset({EXPERT, EXPERT_LEADER})</code>（<code>state_machine.py:26</code>），实为系统自动流转</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>B4</b></td><td>一票否决总分0与平均分65判D冲突</td><td>design：否决时 total_score=0，但多专家汇总仍算 avg_score=sum/N → 65分/D级</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>B5 / B11</b></td><td>等级映射缺失 / review_type 落位</td><td>theses 与 review_assignments 都有 review_type；无 discipline→rubric 映射</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>B6 / B7</b></td><td>快捷分组、统计卡片口径未映射</td><td>design.md 已用 <code>group:reviewing/reviewed/failed</code> 别名兼容原型，但 Spec scenario 未固化</td><td><span class="pill open">部分成立</span></td></tr>
+    <tr><td><b>B8</b></td><td>专家不足无降级，论文卡 SAMPLED</td><td>dispatch 返回 40000，无降级/人工介入规则</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>B9</b></td><td>ceil(n×比例) 与"至少1篇"冗余</td><td>属描述冗余，无代码影响</td><td><span class="pill done">低优先</span></td></tr>
+    <tr><td><b>B10</b></td><td>round_no 初值未声明</td><td><code>feedback_version:int=0</code>（<code>thesis.py:75</code>），<code>round_no:int=1</code>（<code>review.py:67</code>），但公式需文档化</td><td><span class="pill done">代码已给默认值</span> 需对齐公式</td></tr>
+    <tr><td><b>B12</b></td><td>换绑验证码策略未定义</td><td>统一 TTL=300s/冷却=60s（<code>verification.py:25-26</code>），但换绑场景未单独写</td><td><span class="pill open">部分成立</span></td></tr>
+    <tr><td><b>B13</b></td><td>无失败次数/锁定字段</td><td><code>failed_login_count</code> + <code>locked_until</code> 已在 <code>org_user.py:69-70</code></td><td><span class="pill done">已解决（非 P0）</span></td></tr>
+    <tr><td><b>B14</b></td><td>二级要素漏填校验缺失</td><td>design.md submit 返回 42200"未全填"，但 Spec scenario 未固化</td><td><span class="pill open">部分成立</span></td></tr>
+    <tr><td><b>C1 / C2</b></td><td>整改无验收终点 / FAILED 二选一死路</td><td>RECTIFIED 终态，closed 未使用；RECTIFYING 后无复审入口</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>C3</b></td><td>复审无次数上限</td><td>无上限/冷却字段</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>C4</b></td><td>无评审时限/超时改派</td><td>无截止时间/催办字段</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>C5</b></td><td>抽检批次不可撤销</td><td>无作废状态</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>C6</b></td><td>通知通道/消息表缺失</td><td>无任何消息表</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>C7~C9</b></td><td>初始密码送达 / 草稿删除 / 组长过度采集</td><td>需求文档层面未定义；代码无软删除字段</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>D1 / D2</b></td><td>敏感字段合规 / 邮箱明文</td><td>手机号 enc+hash、身份证 enc+hash、银行卡 enc；邮箱 <code>unique</code> 明文（<code>org_user.py:61</code>）</td><td><span class="pill open">D2 成立</span></td></tr>
+    <tr><td><b>D3</b></td><td>错误码无集中定义</td><td><code>exceptions.py:17-67</code> 已集中定义全部错误码类与处理器</td><td><span class="pill done">已解决</span></td></tr>
+    <tr><td><b>D4</b></td><td>技术栈缺 PDF/Office/短信依赖</td><td><code>pyproject.toml</code> 无 PDF 库；verification 仅 mock</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>D5</b></td><td>追溯矩阵两行都写"第四章"</td><td>文档质量问题，需修需求文档</td><td><span class="pill open">成立</span></td></tr>
+    <tr><td><b>D6</b></td><td>内存 ZIP 流并发 OOM</td><td><code>build_zip_stream()</code> 用 <code>io.BytesIO</code>（<code>storage.py:121-146</code>）</td><td><span class="pill open">成立</span></td></tr>
+  </table>
+  </div>
+  <div class="callout green">
+    <b>校准结论：</b>Claude 输出整体正确，但有两处应修正：① 把 <b>A1、B13、D3</b> 从"必须先修"降级为"已在代码层解决，仅需补文档"——它未读代码，按需求文档字面把pwd_sig/锁定字段/集中错误码误判为缺失；② 它遗漏的同事清单项中，<b>A4、A6、B1、B3、B14、C3、C5</b> 仍成立，应并入 P0/P1。反过来 Claude 的增量（同校回避无源、MySQL 测试、CSV 幂等、端到端 UAT、角色偏差追溯）是方案层真问题，应保留。
+  </div>
+
+  <h2><span class="n">§11</span>冻结前 8 项决策清单（Wave 1 冻结会）</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>#</th><th>决策点</th><th>关联编号</th><th>建议方案</th></tr>
+    <tr><td>1</td><td>模板版本与学科选择</td><td>P0-2 / B5 / B11</td><td>被引用模板只可复制版本/停用；给 review_assignments 加 rubric_id 或 theses 加 discipline_category；补 special_grade_rule_json 的 JSON Schema</td></tr>
+    <tr><td>2</td><td>专家所属高校绑定</td><td>P0-3 / 同校回避</td><td>建专家账号时选校或首登补填；school_id 为空时拒绝派发还是告警放行</td></tr>
+    <tr><td>3</td><td>PDF 与预览方案</td><td>P0-1 / A3 / D4</td><td>Wave 0.5 加 PDF 依赖 + CJK 字体 + 共享 pdf.py；主文档限 PDF 或补 Office→PDF；教务处补下载/预览端点</td></tr>
+    <tr><td>4</td><td>MySQL 测试与迁移验证</td><td>P0-5</td><td>保留 SQLite L1，CI 加 MySQL 8 service 跑并发集成测试 + Alembic upgrade head</td></tr>
+    <tr><td>5</td><td>大屏访问量口径</td><td>P0-6 / A2</td><td>补 access log + created_at 索引，或改名"业务操作量"并改 UI/Spec</td></tr>
+    <tr><td>6</td><td>通知范围</td><td>P1-1 / C6</td><td>确认"列表可见"是否算推送；否则加 notifications 表与通道</td></tr>
+    <tr><td>7</td><td>是否允许一次共享迁移</td><td>P0-9 / B2</td><td>统一盘点 Wave 1 最小迁移（索引、rubric_id、batch_items、通知表、整改关闭字段），一个 Foundation change 完成</td></tr>
+    <tr><td>8</td><td>整改闭环终点</td><td>P1-3 / C1</td><td>谁确认整改完成（教务处/评估院）；补关闭人/关闭时间；是否可退回重改</td></tr>
+  </table>
+  </div>
+  <div class="callout amber">
+    <b>推进顺序建议：</b>① 先开冻结会定这 8 项 → ② 做 <code>foundation-amendment</code>（Wave 0.5：PDF、MySQL 测试、索引/字段迁移、生产验证码、OpenAPI 类型导出）→ ③ 补四轨缺口（Track 2 文件预览、Track 1 复审字段落库、Track 4 改派/撤销、Track 3 CSV 幂等与整改闭环）→ ④ 增 Wave 2 Integration/UAT（全链路 + 真实规模 + 权限/并发/异常验收）→ ⑤ 补需求追溯表（三处角色偏差 + 复审/整改/一票否决来源）。
+  </div>
+
+  <h2><span class="n">§12</span>证据位置索引</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3 style="margin-top:0">代码基线（openspec_test/）</h3>
+      <p class="ref">backend/app/core/{enums,state_machine,security,exceptions,deps,verification,storage,config}.py<br>
+      backend/app/models/{thesis,review,org_user,governance}.py<br>
+      backend/app/db/{base,seed}.py<br>
+      backend/app/modules/auth/{router,schemas,service}.py<br>
+      backend/tests/conftest.py<br>
+      backend/pyproject.toml · frontend/package.json</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">OpenSpec 契约</h3>
+      <p class="ref">openspec/specs/{platform-contracts,rbac-and-org-scope,user-authentication,storage-and-schema-baseline,frontend-workspace-shell}/spec.md<br>
+      openspec/changes/{evaluation-institute-portal,academic-affairs-management,college-submission,expert-review-and-feedback}/design.md<br>
+      openspec/changes/*/tasks.md</p>
+    </div>
+  </div>
+  <p class="note">本页所有 <span class="pill code">代码事实</span> 条目均给出 <code>文件:行号</code>；所有 <span class="pill design">设计契约</span> 条目均给出 <code>change/design.md:行号</code>。核对基线日期：2026-12-18。</p>
+
+  <div class="footer">
+    文档性质：设计态 + 实现态双轨字段级架构评审 · 用途：Wave 1 冻结会材料 · 生成：2026-12-18 · 基于《需求说明书问题清单》与盘古 OpenSpec 方案交叉核对。<br>
+    使用约定：红色虚线节点、<span class="pill open">待确认/冲突</span> 标记为未决契约，冻结前不得在四轨中各自实现。
+  </div>
+
+</div>
+</body>
+</html>
