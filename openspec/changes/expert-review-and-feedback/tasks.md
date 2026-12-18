@@ -1,26 +1,25 @@
 # Tasks
 
 > **归属轨道**：`Track 4 - Expert`（专家与专家组组长评审全栈线，分支 `feat/expert-review-and-feedback`）  
-> **独占目录**：`backend/app/modules/expert/`、`backend/tests/test_expert.py`、`frontend/src/api/expert.ts`、`frontend/src/views/expert/`、`frontend/src/router/modules/expert.ts`  
-> **执行拓扑**：`1. 专家与组长后端服务` + `2. 专家端与组长端前端页面`（可并行）→ `3. 联调与契约/越权测试验收`
+> **前置依赖**：Wave 0 + Wave 0.5（`foundation-amendment`）已合入 `main`  
+> **独占目录**：`backend/app/modules/expert/`、`backend/tests/test_expert.py`、`frontend/src/api/expert.ts`、`frontend/src/views/expert/`、`frontend/src/router/modules/expert.ts`
 
-## 1. 专家与组长后端服务与接口（仅编辑 `backend/app/modules/expert/`）
+## 1. 专家与组长后端服务与接口
 
-- [ ] 1.1 `[Backend]` 在 `backend/app/modules/expert/schemas.py` 定义专家首次初始化、个人档案/换绑、组长派发/汇总/反馈以及专家评审草稿/提交全部 Pydantic 模型
-- [ ] 1.2 `[Backend]` 在 `backend/app/modules/expert/service.py` 实现专家/组长首次登录强制初始化（加密保存银行卡/身份证 + 校验密码强度并改密使旧 Token 失效 + 置 `is_first_login=false`）、个人档案脱敏维护及短信/邮箱验证码换绑（复用 `security.py` 与 `verification.py`）
-- [ ] 1.3 `[Backend]` 在 `backend/app/modules/expert/service.py` 实现专家组组长待派发池查询、可用专家过滤（同校回避）、自动/手动多专家推送（`SAMPLED -> REVIEWING`，同轮防重），以及结果汇总详情（含多专家明细）与定向反馈高校（`REVIEWED_PENDING -> PASSED/FAILED`，`feedback_pushed=true` 幂等锁与复审重激活支持）
-- [ ] 1.4 `[Backend]` 在 `backend/app/modules/expert/service.py` 与 `router.py` 实现普通专家本人任务隔离查询、未审批置空详情、基于 `StorageBackend` 的在线 PDF 预览流与 ZIP 打包下载、一票否决 + 一二级指标打分（草稿保存、正式提交、全员提交后自动计算平均分/等级并流转至 `REVIEWED_PENDING`），严格绑定角色与任务归属校验
+- [ ] 1.1 `[Backend]` 在 `backend/app/modules/expert/schemas.py` 定义按角色差异化的首次档案初始化、换绑验证码、带 `rubric_id`/`due_at` 的派发、催办/收回改派、服务端重算评议提交及组长反馈 Pydantic 模型
+- [ ] 1.2 `[Backend]` 在 `backend/app/modules/expert/service.py` 实现差异化档案初始化（普通专家必填银行卡/身份证/确认高校；**专家组组长严禁采集银行卡/开户行/身份证，传入即拒 42200**）、全字段脱敏查询与统一策略手机/加密邮箱换绑
+- [ ] 1.3 `[Backend]` 在 `backend/app/modules/expert/service.py` 实现组长派发（按论文 `discipline_category` 锁定启用版本 `rubric_id`、设 `due_at`、严格同校回避、自动推送人数不足明确降级报错、`notify_user` 通知）、逾期催办、收回改派（旧任务 `cancelled` 立即收回权限），以及组长明细展示（姓名/机构/脱敏账号/评分/等级/结果/评语）、流式 ZIP 下载与按模板 `pass_score` 发布反馈高校（原子冻结匿名 `expert_opinions_snapshot_json` 并通知教务处与学院）
+- [ ] 1.4 `[Backend]` 在 `backend/app/modules/expert/service.py` 与 `router.py` 实现普通专家有效任务隔离、**真双盲响应与匿名文件名流式 ZIP 下载**、草稿暂存与恢复（`save-draft`）、正式提交必填评语（≥20字）与二级要素防漏填校验、`max_score_snapshot` + `thesis_file_id` 证据落库、调用 `evaluate_rubric_grade()` 动态重算（兼容临床医学 `9/8/7/5`），以及全员提交自动汇总（一票否决强制 `avg_score = 0.00, final_grade = "D"`，推进至 `REVIEWED_PENDING` 并通知组长）
 
-## 2. 专家端与组长端前端页面（仅编辑 `frontend/src/{api,views,router/modules}/expert*`）
+## 2. 专家端与组长端前端页面（统一复用 `tokens.css` / `common.css` / `<PageHeader>` / `<StatusTag>`）
 
-- [ ] 2.1 `[Frontend]` 在 `frontend/src/api/expert.ts` 封装专家个人中心、组长派发/反馈与普通专家评审全部 API（含预览流与 ZIP 下载）
-- [ ] 2.2 `[Frontend]` 实现 `frontend/src/views/expert/ProfileView.vue`（兼容首次登录强制填报+改密重登表单含红黄绿密码强度条，以及日常个人中心脱敏展示、手机绑定短信验证码弹窗、邮箱绑定弹窗与修改密码弹窗，对齐原型图 15~18）
-- [ ] 2.3 `[Frontend]` 实现 `frontend/src/views/expert/ReviewHomeView.vue`（普通专家评审主页：标题/专业/状态筛选、初审/复审标识、分页、未审批置空详情弹窗）与 `ReviewWorkspaceView.vue`（左右分栏评审页：左栏论文预览与打包下载，右栏一票否决复选 + 一二级指标评分表单 + 保存/立即提交/关闭按钮，对齐原型图 8、9、19）
-- [ ] 2.4 `[Frontend]` 实现 `frontend/src/views/expert/LeaderDispatchView.vue`（组长抽取论文页 + 自动/手动推送专家弹窗，对齐原型图 13~14）与 `LeaderResultsView.vue`（组长评审结果页 + 多专家明细详情弹窗 + 展示普通专家意见与填写总结的“反馈高校”弹窗，推送后按钮置灰禁用，对齐原型图 6、10、20、21）
-- [ ] 2.5 `[Frontend]` 更新 `frontend/src/router/modules/expert.ts` 挂载上述全部专家与组长页面路由（含 `/expert/reviews/:assignmentId` 工作台隐藏菜单路由）
+- [ ] 2.1 `[Frontend]` 在 `frontend/src/api/expert.ts` 封装个人档案、派发、催办/改派、评审与反馈全部 API
+- [ ] 2.2 `[Frontend]` 实现 `ProfileView.vue`（普通专家必填结算信息；**组长界面完全隐藏银行卡/开户行/身份证字段**；支持所属高校/校外专家确认与手机/邮箱换绑弹窗）
+- [ ] 2.3 `[Frontend]` 实现 `ReviewHomeView.vue`（双盲列表无高校/学院/作者/导师列、展示截止时间 `due_at` 与未审批置空详情）与 `ReviewWorkspaceView.vue`（`.sc-split-workspace` 双盲左右分栏：左栏原生 PDF 预览与匿名打包下载，右栏一票否决 + 二级要素完整性校验 + ≥20字评语校验 + 草稿保存恢复与正式提交）
+- [ ] 2.4 `[Frontend]` 实现 `LeaderDispatchView.vue`（含截止天数设置、自动推送专家不足时一键切换手动跨专业选择）与 `LeaderResultsView.vue`（展示专家姓名/机构/账号/评分/等级/评语明细、未交专家一键催办/收回改派按钮、论文打包下载与反馈高校禁用控制）并更新 `router/modules/expert.ts`
 
-## 3. 契约测试与 SDD 验收收口（串行）
+## 3. 契约测试与 SDD 验收收口
 
-- [ ] 3.1 `[Contract/Test]` 编写 `backend/tests/test_expert.py`：覆盖首次登录 `expert_new` 低强度密码拒收与完整档案+改密后旧 Token 失效、个人中心银行卡/身份证/手机号脱敏与短信验证码换绑防重放、组长自动/手动推送与同校回避拒绝、普通专家未审批详情置空与越权访问他人任务返回 40300、草稿保存与一票否决提交、双专家全员提交自动汇总流转 `REVIEWED_PENDING`、组长反馈高校后重复反馈返回 40901 及复审重置后再次反馈成功
-- [ ] 3.2 `[Contract/Test]` 执行 `cd backend && pytest -v` 全部通过，执行 `cd frontend && npm run build` 零错误通过
-- [ ] 3.3 `[Contract/Test]` 执行 `openspec validate "expert-review-and-feedback" --strict` 校验通过，核对 `git status` 确认未越界修改其他轨道文件
+- [ ] 3.1 `[Contract/Test]` 编写 `backend/tests/test_expert.py`：覆盖校外组长初始化成功、组长传结算项或专家自改 `school_id`/`is_external` 被拒（42200）、重复身份证（40900）、无短信网关换绑新手机号拒绑保原号、普通专家真双盲且剔除 `plagiarism_report`、草稿暂存恢复、专家提交事前拦截含本人实名/机构评语（42200）、一票否决 `item_scores=[]` 提交成功、未否决负分/重复项/跨模板项/漏填返 42200、`(59.99+60.00)/2 = 59.995 -> 60.00 -> C/PASSED` 先舍入再判定、多组长共享协同操作与撤单缺额并发补派最多成功 1 次且 `due_at = max(原/本轮最大, now+due_days)`、组长反馈 `expected_round_no` 跨轮拦截（40901）、总结含专家实名拦截（42200）及保留原件以脱敏副本 `sanitized_expert_opinions` 顺利发布不死锁
+- [ ] 3.2 `[Contract/Test]` 执行 `cd backend && pytest -v` 与 `cd frontend && npm run build` 零错误通过
+- [ ] 3.3 `[Contract/Test]` 执行 `openspec validate "expert-review-and-feedback" --strict` 通过且无跨轨道文件越界改动

@@ -2,41 +2,38 @@
 
 ## Why
 
-在省-校-院三级协同架构（1A + 3A）下，学校教务处承上启下：对内负责完善学校基本信息、维护本校二级学院及院级账号、把关二级学院上报的毕业论文并下发问题论文整改；对外负责统一向四川省评估院上报合格论文清单、查询全校抽检结果并导出 PDF 报告，以及针对未通过论文向评估院发起复审申请。
+根据两轮全链路评审闭环结论（v2.1 + v2.2），学校教务处端不仅负责补全学校市州档案、管理本校二级学院及 72 小时临时密码院级账号、完成带盲审匿名性与必交查重报告核验的校级论文审核，还需遵循与院级严格一致的统计口径、基于已发布反馈快照实现复审读写隔离并展示组长总结与匿名专家评语明细、在提交复审申请时即计次封堵驳回无限重申漏洞，并承担二级学院必交新版整改论文 PDF 的最终校内验收关闭（`RECTIFIED -> RECTIFIED_CLOSED`）或退回重改职责。
 
 - **归属开发轨道**：`Track 2 - AcademicAffairs`（学校教务处全栈并行线）
-- **涉及角色页面**：学校教务处（`academic_affairs`）专属页面——`校级论文审核`、`全校抽检结果`、`二级学院管理`、`学校信息`（含首次登录强制学校信息填写弹窗）
-- **前置依赖 Change**：`core-project-foundation`（已归档）、`auth-rbac-and-account-center`（已归档）
+- **涉及角色页面**：学校教务处（`academic_affairs`）专属页面——`校级论文审核`（含盲审 PDF 正文与必交查重报告在线预览）、`全校抽检结果`、`整改验收管理`、`二级学院管理`、`学校信息`
+- **前置依赖 Change**：`core-project-foundation`（已归档）、`auth-rbac-and-account-center`（已归档）、`foundation-amendment`（Wave 0.5）
 
 ## What Changes
 
 - **In Scope**：
-  - **学校基本信息首次完善与维护**：首次登录（`is_first_login=true`）强制弹出/进入学校信息表单（省份、市区地址、学校名称、学生人数），提交后写入 `schools`、标记 `profile_completed=true` 与 `sys_users.is_first_login=false` 解除全局拦截；日常可随时查看并保存修改
-  - **本校二级学院与院级账号管理**：教务处仅在本校（`user.school_id`）范围内新增/编辑/启停二级学院，并为各二级学院创建、启停及重置密码院级填报账号（`role=college`）
-  - **校级论文审核（二级审核上报制）**：查看本校全部二级学院提交的 `PENDING_SCHOOL` 论文，支持按学院/专业/题目筛选及附件下载预览；支持单篇或批量审核通过（流转至 `SUBMITTED` 并记录 `submitted_at` 统一上报评估院）或填写退回原因退回二级学院修改（流转至 `RETURNED`）
-  - **全校抽检结果查询与 PDF 导出**：展示本校已上传总数、已上报总数、已抽检总数、已评审总数统计卡片；支持按学院、题目、状态筛选全校论文，查看评议详情（含组长反馈总结）并导出单篇标准 PDF 评议报告
-  - **问题论文复审申请与下发学院整改**：针对本校处于 `FAILED` 状态的未通过论文，教务处可填写理由向评估院提交复审申请（写入 `recheck_requests` 并流转至 `RECHECK_APPLIED`），或填写整改要求下发所属二级学院整改（写入 `rectification_records` 并流转至 `RECTIFYING`）
+  - **学校基本信息首次补全与维护**：教务处首次改密后填写省份、四川省 21 市州编码 `city_code`、详细地址、学校名称与学生人数（`> 0`），提交后置 `schools.profile_completed = true`（因 `must_change_password` 已独立解耦，后续重置密码不再误触发重填学校信息）
+  - **本校二级学院与院级账号管理**：在本校 `school_id` 范围内增改启停二级学院及 `college` 院级账号（手机与邮箱加密脱敏，新建/重置/补发自动生成 10 位强随机临时密码并设 72 小时有效期，触发院级首登改密）
+  - **校级论文审核（含匿名性核验、PDF 在线预览与打包下载）**：查看本校 `PENDING_SCHOOL` 论文（含届别、学科门类、导师、必填查重率），**提供盲审主文档 PDF、必交查重报告 PDF 在线预览流与流式 ZIP 打包下载**；教务处核验论文匿名性与格式合规后，支持批量/单篇通过上报（`SUBMITTED`）或填写退回原因退回学院（`RETURNED` 并发送通知）
+  - **全校统一口径统计、发布快照读写隔离与含匿名专家评语的 PDF 导出**：统计口径显式拆分为 `draft_total`（草稿数，不含于已提交口径）与 `submitted_to_school_total`（全校非草稿已提交总数 === 下属学院之和）；**详情与中文 PDF 导出严格只读最新已发布 `school_feedbacks` 快照**（复审打分未发布前绝不混入新分与旧评语），同时展示**组长反馈总结 + 当轮匿名专家评分/等级/评语明细**（隐藏专家实名、账号与单位）
+  - **问题论文复审申请（提交即计次限 1 次）与整改下发/验收闭环**：对 `FAILED` 且历史 `recheck_requests` 记录数 `< 1` 的论文可提交复审申请（提交即占用唯一 1 次额度，驳回不退还），超过则仅允许下发整改；下发整改流转至 `RECTIFYING` 并通知学院；对学院上传必交新版整改论文 PDF（`rectification_thesis`）进入 `RECTIFIED` 的记录执行**在线预览验收通过关闭**（`rectification_records.status = 'closed'`、写 `closed_by/closed_at`，论文归档为终态 `RECTIFIED_CLOSED`）或**退回重改**（退回 `RECTIFYING`）
 - **Out of Scope**：
-  - 评估院抽检规则配置、抽查名单生成、复审审批与数据大屏（归属 Track 1 `evaluation-institute-portal`）
-  - 二级学院论文上传表单、退回重报与整改回复提交（归属 Track 3 `college-submission`）
-  - 专家推送、评分与组长反馈高校（归属 Track 4 `expert-review-and-feedback`）
-  - 新增数据库表或 Alembic 迁移脚本（完全复用 Wave 0 基线表）
+  - 评估院抽检、复审审批与数据大屏（归属 Track 1）
+  - 二级学院论文填报与整改材料提交（归属 Track 3）
+  - 专家派发、评分与组长反馈（归属 Track 4）
+  - 新增数据库表或修改公共 `pyproject.toml`（完全复用 Wave 0.5 冻结的 21 张表与共享 `pdf_report.py`）
 
 ## Capabilities
 
 ### New Capabilities
-- `school-org-and-college-admin`: 学校教务处首次登录学校信息强制完善、日常学校档案维护以及本校二级学院与院级填报账号隔离管理能力
-- `school-thesis-audit-and-governance`: 教务处对本校各二级学院论文的校级审核上报/退回、全校抽检结果统计查询与 PDF 报告导出、以及问题论文复审申请与整改下发闭环能力
+- `school-org-and-college-admin`: 学校教务处绑定市州编码补全与维护学校档案，以及在本校范围内隔离管理二级学院与院级强制改密账号能力
+- `school-thesis-audit-and-governance`: 教务处带 PDF 预览的校级论文审核上报/退回、精确口径全校结果查询与共享中文 PDF 导出、限 1 次复审申请以及问题论文整改下发与验收关闭闭环能力
 
 ### Modified Capabilities
-<!-- 仅引入教务处端新能力域，不修改 Wave 0 已归档主规范 -->
+<!-- 仅引入教务处端新能力域，不修改已归档主规范 -->
 
 ## Impact
 
 - **允许修改的代码目录边界**（严禁越界修改其他轨道目录）：
   - 后端：`backend/app/modules/academic_affairs/*`、`backend/tests/test_academic_affairs.py`
   - 前端：`frontend/src/api/academicAffairs.ts`、`frontend/src/views/academic_affairs/*`、`frontend/src/router/modules/academicAffairs.ts`
-- **跨轨道协作契约**：
-  - 消费 Track 3 提交至 `PENDING_SCHOOL` 的论文与 Track 4 反馈回流至 `PASSED`/`FAILED` 的评议结果；
-  - 向 Track 1 输出 `SUBMITTED` 论文与 `RECHECK_APPLIED` 复审申请，向 Track 3 输出 `RETURNED` 退回论文与 `RECTIFYING` 整改任务；
-  - 所有接口严格调用 `require_roles(UserRole.ACADEMIC_AFFAIRS)` 与 `assert_school_scope`，确保跨校访问绝对返回 `403`。
+- **跨轨道协作契约**：直接调用 Wave 0.5 的 `transition_thesis_status()`、`notify_user()`、`generate_evaluation_pdf()`、`StorageBackend` 与 `assert_school_scope`。

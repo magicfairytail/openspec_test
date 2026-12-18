@@ -2,41 +2,38 @@
 
 ## Why
 
-在省-校-院三级协同架构（1A + 3A）下，学校二级学院是毕业生论文数据与材料的源头填报单位。二级学院端需独立承载本学院论文元数据与文档上传（含草稿保存、提交校审、教务处退回修改重报及 CSV 批量导入）、严格限定本院数据范围的抽检结果查询与单篇 PDF 报告导出，以及响应教务处下发的问题论文整改闭环。
+根据两轮全链路评审闭环结论（v2.1 + v2.2），学校二级学院端作为论文数据与匿名盲审定稿文件的源头填报入口，需补齐毕业届别、学科门类、指导教师与论文类型 4 个核心业务字段，强制提交校审时同时具备盲审匿名主文档 PDF、查重率与查重报告 PDF 并通知教务处，严格区分单槽版本化 PDF（永不覆盖原件）与多文件追加附件（互不覆盖并存），统一校院两级统计口径、基于已发布反馈快照查看含组长总结与匿名专家评语明细的评审结果，并强制整改响应上传新版整改论文 PDF（`rectification_thesis`）及整改说明。
 
 - **归属开发轨道**：`Track 3 - College`（学校二级学院全栈并行线）
-- **涉及角色页面**：学校二级学院（`college`）专属页面——`查询结果`、`上传材料`、`整改通知`（以及退回论文编辑弹窗与评议详情/PDF 导出）
-- **前置依赖 Change**：`core-project-foundation`（已归档）、`auth-rbac-and-account-center`（已归档）
+- **涉及角色页面**：学校二级学院（`college`）专属页面——`查询结果`、`上传材料`、`整改通知`
+- **前置依赖 Change**：`core-project-foundation`（已归档）、`auth-rbac-and-account-center`（已归档）、`foundation-amendment`（Wave 0.5）
 
 ## What Changes
 
 - **In Scope**：
-  - **论文材料填报与上传**：按原型图表单填写题目、院系、专业、简介、班级、学生姓名、学号、查重率（可选），通过 `StorageBackend` 上传论文主文档（`.pdf`/`.doc`/`.docx`）与补充附件（`.zip`/`.pdf` 等），自动归属当前用户的 `school_id` 与 `college_id`，生成唯一论文编号 `thesis_code`，支持保存草稿（`DRAFT`）或直接提交教务处审核（`PENDING_SCHOOL`）
-  - **CSV 论文清单批量导入**：支持下载标准 CSV 模板并批量导入本院学生论文元数据草稿，随后按篇补传主文档后提交校审
-  - **被退回论文修改重报**：查看教务处退回意见（`school_review_comment`），仅允许在 `DRAFT` 或 `RETURNED` 状态下修改元数据与替换文档，修改完成后重新提交至 `PENDING_SCHOOL`
-  - **本院抽检结果查询与单篇 PDF 导出**：展示本院已上传总数、已评审总数统计卡片；支持按论文题目与状态筛选本院论文表格（序号、题目、学校、作者、等级、分数、状态、操作）；点击查看评议详情（含组长反馈总结）并点击底部“导出”按钮导出标准 PDF 文档
-  - **本院整改通知响应**：查看教务处下发至本院的整改任务（`RECTIFYING`），填写整改说明并上传整改佐证材料，提交后将整改记录更新为 `submitted` 并将论文状态流转至 `RECTIFIED`
+  - **完整元数据填报、必交盲审与查重材料及版本/多附件隔离上传**：填报毕业届别（`graduation_year`）、论文类型（`thesis_type`）、学科门类（`discipline_category`）、院系、专业、班级、学生姓名、学号、指导教师（`supervisor`）、论文题目、简介与查重率；提交校审时**无条件强制校验盲审主文档 `main_thesis`（`.pdf`）、查重率 `plagiarism_rate` 与查重报告 `plagiarism_report`（`.pdf`）全部齐备**，并调用 `notify_user()` 通知本校教务处；单槽角色重传递增 `version + 1` 保留历史原件，多文件角色 `attachment` 允许多份 `is_current=true` 并存互不覆盖
+  - **幂等 CSV 批量导入与纯草稿软删除**：上传 UTF-8 CSV 批量建 `DRAFT` 草稿，强制校验本院内 `(graduation_year, student_no)` 不重复，重复行计入 `failed_rows` 不产生脏草稿；支持对从未提交过的 `DRAFT` 草稿执行软删除（`is_deleted = true`）
+  - **退回论文原地修改重报**：取消 `RETURNED -> DRAFT` 歧义路径，`RETURNED` 论文编辑元数据或上传新版 PDF 保存时保持 `RETURNED`，点击“重新提交校审”经统一状态服务流转至 `PENDING_SCHOOL` 并通知教务处
+  - **与校级统一口径的统计、发布快照读写隔离与含匿名专家评语 PDF 导出**：统计条显式拆分 `draft_total`（草稿数）与 `submitted_to_school_total`（非草稿已提交数，各学院加总严格等于校级同名指标），并展示已抽中、未抽中（`NOT_SAMPLED`）与已评审总数；精确映射 `group:reviewing`/`group:reviewed`/`group:failed`/`group:not_sampled` 与 14 态枚举；**详情与中文 PDF 导出仅读取最新已发布 `school_feedbacks` 快照**，同时展示组长反馈总结与匿名专家评分/等级/评语明细
+  - **强制上传新版整改论文的整改响应闭环**：对 `RECTIFYING` 状态整改单（含初次下发及教务处验收不通过退回重改）**强制上传新版整改论文 PDF（`file_role = rectification_thesis`，单槽版本化）并填写非空整改说明**（另可追加多份 `rectification_attachment` 佐证附件），提交后流转至 `RECTIFIED` 并通知教务处验收
 - **Out of Scope**：
-  - 学校基本信息维护、二级学院/院级账号管理、校级论文审核及向评估院申请复审（归属 Track 2 `academic-affairs-management`）
-  - 评估院抽检与数据大屏（归属 Track 1 `evaluation-institute-portal`）
-  - 专家评审与组长反馈（归属 Track 4 `expert-review-and-feedback`）
-  - 新增数据库表或 Alembic 迁移脚本（完全复用 Wave 0 基线表）
+  - 教务处校审、复审申请与整改验收关闭（归属 Track 2）
+  - 评估院抽检与数据大屏（归属 Track 1）
+  - 专家评审与组长反馈（归属 Track 4）
+  - 新增数据库表或重复造 PDF 库（完全复用 Wave 0.5 冻结的 21 张表与共享 `pdf_report.py`）
 
 ## Capabilities
 
 ### New Capabilities
-- `college-thesis-upload`: 二级学院毕业论文元数据填报、CSV 批量导入、主文档/附件安全上传、草稿编辑、提交校审以及被退回论文修改重报能力
-- `college-results-and-rectification`: 二级学院严格限本院范围的抽检结果统计查询、详情查看与单篇 PDF 导出，以及问题论文整改任务响应与佐证材料提交能力
+- `college-thesis-upload`: 二级学院含学科/导师/届别的论文填报、强制 PDF 主文档与查重报告多版本追加上传、幂等 CSV 批量导入、纯草稿软删除及退回原地修改重报能力
+- `college-results-and-rectification`: 二级学院限本院范围的精确四段统计与快捷状态分组检索、共享引擎单篇中文 PDF 导出，以及支持退回重改的整改材料提交闭环能力
 
 ### Modified Capabilities
-<!-- 仅引入二级学院端新能力域，不修改 Wave 0 已归档主规范 -->
+<!-- 仅引入二级学院端新能力域，不修改已归档主规范 -->
 
 ## Impact
 
 - **允许修改的代码目录边界**（严禁越界修改其他轨道目录）：
   - 后端：`backend/app/modules/college/*`、`backend/tests/test_college.py`
   - 前端：`frontend/src/api/college.ts`、`frontend/src/views/college/*`、`frontend/src/router/modules/college.ts`
-- **跨轨道协作契约**：
-  - 向 Track 2 投递 `PENDING_SCHOOL` 待审论文与 `RECTIFIED` 整改完成结果；
-  - 消费 Track 2 退回的 `RETURNED` 论文与 `RECTIFYING` 整改任务，以及 Track 4 反馈落盘的最终评议结果；
-  - 所有接口严格调用 `require_roles(UserRole.COLLEGE)` 与 `assert_college_scope`，保证同校跨学院及跨校访问绝对返回 `403`。
+- **跨轨道协作契约**：复用 Wave 0.5 的 `transition_thesis_status()`、`generate_evaluation_pdf()`、`StorageBackend` 与 `assert_college_scope`。
