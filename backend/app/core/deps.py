@@ -13,11 +13,11 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.enums import UserRole
 from app.core.exceptions import ForbiddenError, OnboardingRequiredError, UnauthorizedError
-from app.core.security import decode_token, decrypt_sensitive, mask_phone, password_signature
+from app.core.security import decode_token, decrypt_sensitive, mask_email, mask_phone, password_signature
 from app.db.session import get_db
 from app.models.org_user import SysUser
 
-OnboardingRequiredType = Literal["school_profile", "expert_profile_and_password"] | None
+OnboardingRequiredType = Literal["change_password", "school_profile", "expert_onboarding"] | None
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -33,23 +33,31 @@ class CurrentUser:
     college_id: int | None
     college_name: str | None
     phone_masked: str | None
-    email: str | None
+    email_masked: str | None
     is_first_login: bool
+    must_change_password: bool
     onboarding_required_type: OnboardingRequiredType
 
 
 def resolve_onboarding_type(user: SysUser) -> OnboardingRequiredType:
-    if not user.is_first_login:
-        return None
+    """两级解耦守卫：① 任意角色 must_change_password 优先拦截改密；② 再按角色校验档案完善。"""
+    if user.must_change_password:
+        return "change_password"
     if user.role == UserRole.ACADEMIC_AFFAIRS.value:
-        return "school_profile"
+        if user.school is None or not user.school.profile_completed:
+            return "school_profile"
+        return None
     if user.role in (UserRole.EXPERT.value, UserRole.EXPERT_LEADER.value):
-        return "expert_profile_and_password"
+        profile = user.expert_profile
+        if profile is None or not profile.profile_completed:
+            return "expert_onboarding"
+        return None
     return None
 
 
 def build_current_user(user: SysUser) -> CurrentUser:
     phone_plain = decrypt_sensitive(user.phone_enc)
+    email_plain = decrypt_sensitive(user.email_enc)
     return CurrentUser(
         id=user.id,
         username=user.username,
@@ -60,8 +68,9 @@ def build_current_user(user: SysUser) -> CurrentUser:
         college_id=user.college_id,
         college_name=user.college.college_name if user.college else None,
         phone_masked=mask_phone(phone_plain),
-        email=user.email,
+        email_masked=mask_email(email_plain),
         is_first_login=bool(user.is_first_login),
+        must_change_password=bool(user.must_change_password),
         onboarding_required_type=resolve_onboarding_type(user),
     )
 
@@ -70,7 +79,7 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> CurrentUser:
-    """校验 Bearer JWT、账号启用状态与 pwd_sig（允许首次登录态用于 /me、退出及初始化提交）。"""
+    """校验 Bearer JWT、账号启用状态、pwd_sig 与 token_version（允许首次登录态用于 /me、退出及初始化提交）。"""
     if credentials is None or not credentials.credentials:
         raise UnauthorizedError("请先登录")
 
@@ -79,7 +88,11 @@ def get_current_user(
 
     user = db.scalar(
         select(SysUser)
-        .options(joinedload(SysUser.school), joinedload(SysUser.college))
+        .options(
+            joinedload(SysUser.school),
+            joinedload(SysUser.college),
+            joinedload(SysUser.expert_profile),
+        )
         .where(SysUser.id == user_id)
     )
     if user is None:
@@ -88,21 +101,29 @@ def get_current_user(
         raise ForbiddenError("账号已被禁用，请联系管理员")
     if payload["pwd_sig"] != password_signature(user.password_hash):
         raise UnauthorizedError("密码已变更，请重新登录")
+    if int(payload.get("ver", -1)) != int(user.token_version or 0):
+        raise UnauthorizedError("登录状态已失效，请重新登录")
 
     return build_current_user(user)
 
 
 def require_initialized_user(current_user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-    """拦截未完成首次登录初始化的教务处或专家用户（返回 40301）。"""
-    if current_user.onboarding_required_type == "school_profile":
+    """拦截未完成首次登录初始化（改密或档案完善）的任意角色用户（返回 40301）。"""
+    onboarding = current_user.onboarding_required_type
+    if onboarding == "change_password":
+        raise OnboardingRequiredError(
+            "请先修改初始密码",
+            data={"onboarding_required_type": "change_password"},
+        )
+    if onboarding == "school_profile":
         raise OnboardingRequiredError(
             "请先完善学校基本信息",
             data={"onboarding_required_type": "school_profile"},
         )
-    if current_user.onboarding_required_type == "expert_profile_and_password":
+    if onboarding == "expert_onboarding":
         raise OnboardingRequiredError(
-            "请先完善专家基本信息并修改初始密码",
-            data={"onboarding_required_type": "expert_profile_and_password"},
+            "请先完善专家基本信息",
+            data={"onboarding_required_type": "expert_onboarding"},
         )
     return current_user
 

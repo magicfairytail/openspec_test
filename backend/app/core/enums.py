@@ -263,6 +263,9 @@ def validate_grade_thresholds(
 
 # 便于跨模块调用的语义别名
 validate_rubric_grade_config = validate_grade_thresholds
+validate_grade_thresholds_json = validate_grade_thresholds
+validate_rubric_thresholds = validate_grade_thresholds
+validate_rubric_thresholds_json = validate_grade_thresholds
 
 
 def _get_rubric_attr(rubric: Any, name: str, default: Any = None) -> Any:

@@ -13,6 +13,7 @@ from app.modules.auth import router as auth_router
 from app.modules.college import router as college_router
 from app.modules.expert import router as expert_router
 from app.modules.institute import router as institute_router
+from app.modules.notifications import router as notifications_router
 from app.schemas.common import ok
 
 API_V1_PREFIX = "/api/v1"
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
 
     # 挂载 5 个隔离业务模块路由（Wave 1 四条轨道各自维护内部路由文件）
     app.include_router(auth_router, prefix=API_V1_PREFIX)
+    app.include_router(notifications_router, prefix=API_V1_PREFIX)
     app.include_router(institute_router, prefix=API_V1_PREFIX)
     app.include_router(academic_affairs_router, prefix=API_V1_PREFIX)
     app.include_router(college_router, prefix=API_V1_PREFIX)
