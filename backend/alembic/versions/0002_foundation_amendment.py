@@ -101,6 +101,26 @@ def upgrade() -> None:
         batch_op.drop_column("email")
         batch_op.create_unique_constraint("uq_sys_users_email_hash", ["email_hash"])
 
+    # ---------- 2.1 存量 verification_codes 邮箱明文目标哈希刷新 ----------
+    # 基线（0001）中 channel='email' 的 target 为明文小写邮箱；0002 统一刷新为 HMAC-SHA256 哈希。
+    # 取舍：不直接删除存量验证码（TTL 仅 5 分钟，保留可避免升级窗口内正在进行的找回密码/绑定流程中断），
+    # 仅处理仍含 '@' 的明文目标，已是哈希形态的行保持不变（downgrade 不还原明文，保持脱敏目标）。
+    legacy_codes = bind.execute(
+        sa.text("SELECT id, target FROM verification_codes WHERE channel = 'email'")
+    ).fetchall()
+    for code_row in legacy_codes:
+        code_id = code_row[0]
+        code_target = code_row[1]
+        if code_target is None:
+            continue
+        target_text = str(code_target).strip()
+        if "@" not in target_text:
+            continue
+        bind.execute(
+            sa.text("UPDATE verification_codes SET target = :target WHERE id = :code_id"),
+            {"target": hmac_index(target_text.lower()), "code_id": code_id},
+        )
+
     # ---------- 3. expert_profiles: is_external + id_card_hash 唯一约束 ----------
     duplicate_id_cards = bind.execute(
         sa.text(

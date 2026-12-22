@@ -658,7 +658,13 @@ def test_single_slot_versioning_and_multi_attachment_isolation(tmp_path: Path, d
     # 多文件追加角色：两份附件并存均保持 is_current = true
     att1_meta = storage.save("实验数据.pdf", _make_pdf("att1"), "application/pdf", file_role="attachment")
     att1 = create_thesis_file_record(db_session, thesis=thesis, file_role="attachment", meta=att1_meta, uploaded_by=user.id)
-    att2_meta = storage.save("代码.zip", _make_zip({"code.txt": b"print(1)"}), "application/zip", file_role="attachment")
+    att2_meta = storage.save(
+        "代码.zip",
+        _make_zip({"code.txt": b"print(1)"}),
+        "application/zip",
+        file_role="attachment",
+        sensitive_keywords=["张三", "20220001"],
+    )
     att2 = create_thesis_file_record(db_session, thesis=thesis, file_role="attachment", meta=att2_meta, uploaded_by=user.id)
     db_session.refresh(att1)
     assert att1.is_current is True and att2.is_current is True
@@ -737,7 +743,13 @@ def test_blind_mode_zip_excludes_plagiarism_and_anonymizes_names(tmp_path: Path,
         "张三_查重报告.pdf", _make_pdf("PLAGIARISM_REPORT_BODY"), "application/pdf", file_role="plagiarism_report"
     )
     att1_meta = storage.save("附件一.pdf", _make_pdf("attachment one"), "application/pdf", file_role="attachment")
-    att2_meta = storage.save("附件二.zip", _make_zip({"data.txt": b"data"}), "application/zip", file_role="attachment")
+    att2_meta = storage.save(
+        "附件二.zip",
+        _make_zip({"data.txt": b"data"}),
+        "application/zip",
+        file_role="attachment",
+        sensitive_keywords=["张三"],
+    )
     for meta, role in [
         (main_meta, "main_thesis"),
         (plagiarism_meta, "plagiarism_report"),
@@ -1017,7 +1029,7 @@ def test_overdue_scan_business_days_recalc_dedupe_and_notification_isolation(
     )
     assert ping_resp.status_code == 200
     assert ping_resp.json()["data"] == {"recorded": True}
-    access_logs = list(db_session.scalars(select(AccessLog)))
+    access_logs = list(db_session.scalars(select(AccessLog).where(AccessLog.event_type == "dashboard_open")))
     assert len(access_logs) == 1
     assert access_logs[0].user_id == jwc_user.id
     assert access_logs[0].role == UserRole.ACADEMIC_AFFAIRS.value

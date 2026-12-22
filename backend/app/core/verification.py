@@ -42,7 +42,10 @@ def get_verification_provider() -> VerificationProvider:
     settings = get_settings()
     if settings.verification_provider == "mock":
         if settings.app_env == "production":
-            raise RuntimeError("生产环境禁止启用 mock 验证码提供者，请配置真实 SMS/SMTP 凭据")
+            raise ServiceUnavailableError(
+                "生产环境禁止启用 mock 验证码提供者，请配置真实 SMS/SMTP 凭据",
+                code=50300,
+            )
         return ConsoleMockProvider()
     # 生产验证码通道：按渠道分别使用真实 SMTP 或 HTTP 短信网关；
     # 严禁对手机换绑/找回密码等验证码做站内信或邮件降级。
@@ -96,13 +99,13 @@ def issue_verification_code(
     注意：先完成通道可用性校验（例如短信网关不可用时绑定新手机号直接拒绝），再写入验证码记录，
     避免通道不可用时留下无效验证码记录。
     """
-    provider = get_verification_provider()
     settings = get_settings()
     now = utcnow()
+    # 先做通道与目标校验（非法通道/空目标返回 40000，不被网关配置异常掩盖）
     stored_target = normalize_verification_target(channel, target)
 
-    # 短信验证码（含手机绑定/换绑与找回密码）严禁降级；网关不可用时直接拒绝
-    if channel == "sms" and settings.verification_provider == "mock":
+    # 短信验证码（含手机绑定/换绑与找回密码）严禁降级；网关不可用时直接拒绝，且先于 provider 构造检查
+    if channel == "sms":
         from app.core.notifier import is_sms_gateway_available
 
         if not is_sms_gateway_available():
@@ -110,6 +113,9 @@ def issue_verification_code(
                 "短信网关未配置或不可用，无法发送短信验证码；已保留原绑定信息",
                 code=50300,
             )
+
+    # 再解析验证码提供者（生产环境 mock 配置异常按规格映射为 50300）
+    provider = get_verification_provider()
 
     recent = db.scalar(
         select(VerificationCode)

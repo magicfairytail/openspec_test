@@ -12,6 +12,7 @@ from app.core.audit import record_audit_log
 from app.core.deps import CurrentUser, build_current_user
 from app.core.enums import UserRole
 from app.core.exceptions import AppError, BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError
+from app.core.notifier import record_access_log
 from app.core.security import (
     assert_password_within_bounds,
     create_access_token,
@@ -72,7 +73,7 @@ def _find_user_by_contact(db: Session, channel: str, target: str) -> SysUser | N
     )
 
 
-def authenticate_user(db: Session, req: LoginRequest) -> dict:
+def authenticate_user(db: Session, req: LoginRequest, *, ip_address: str | None = None) -> dict:
     user = _find_user_by_account(db, req.account)
     if user is None:
         raise UnauthorizedError(LOGIN_FAILED_MESSAGE)
@@ -115,6 +116,15 @@ def authenticate_user(db: Session, req: LoginRequest) -> dict:
         pwd_sig,
         remember_me=req.remember_me,
         token_version=user.token_version,
+    )
+
+    # 登录成功写入独立 access_logs（脱敏 ip_hash，不污染 audit_logs）
+    record_access_log(
+        db,
+        user=user,
+        event_type="login",
+        path="/api/v1/auth/login",
+        ip_address=ip_address,
     )
 
     return {
@@ -208,6 +218,8 @@ def reset_forgot_password(db: Session, req: ForgotPasswordResetRequest) -> dict:
     user = _find_user_by_contact(db, req.channel, req.target)
     if user is None:
         raise BadRequestError("未找到绑定该手机号或邮箱的账号")
+    if user.status != 1:
+        raise ForbiddenError("账号已被禁用，请联系管理员")
 
     verify_and_consume_code(
         db,

@@ -13,7 +13,7 @@ import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import BinaryIO, Iterable, Protocol
+from typing import Any, BinaryIO, Iterable, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -48,6 +48,11 @@ SPOOL_MAX_SIZE_BYTES = 10 * 1024 * 1024
 
 DOCX_SENSITIVE_CORE_FIELDS: frozenset[str] = frozenset(
     {"creator", "lastModifiedBy", "title", "subject", "keywords", "description", "category"}
+)
+DOCX_SENSITIVE_APP_FIELDS: frozenset[str] = frozenset({"Company", "Manager", "HyperlinkBase", "Template"})
+DOCX_IDENTITY_ATTRS: frozenset[str] = frozenset({"author", "initials", "userId"})
+DOCX_SENSITIVE_PARTS: frozenset[str] = frozenset(
+    {"docProps/core.xml", "docProps/app.xml", "docProps/custom.xml"}
 )
 
 
@@ -115,7 +120,10 @@ def validate_role_and_extension(file_role: str, ext: str) -> None:
 
 
 def strip_pdf_metadata(pdf_bytes: bytes) -> bytes:
-    """基于 pypdf 清空 PDF 文档属性元数据（Author/Title/Subject/Creator/Producer 等）。"""
+    """基于 pypdf 清空 PDF 文档属性元数据（Author/Title/Subject/Creator/Producer 等）。
+
+    双盲场景下严禁 fail-open：无法解析或剥离后不是合法 PDF 时直接抛 40002 拒绝上传。
+    """
     try:
         from pypdf import PdfReader, PdfWriter
 
@@ -132,40 +140,66 @@ def strip_pdf_metadata(pdf_bytes: bytes) -> bytes:
         buffer = io.BytesIO()
         writer.write(buffer)
         result = buffer.getvalue()
-        if result.startswith(b"%PDF-"):
-            return result
-        return pdf_bytes
-    except Exception as exc:  # 非法/最小化 PDF 兜底不破坏上传流程
-        logger.warning("strip_pdf_metadata skipped for unparseable PDF: %s", exc)
-        return pdf_bytes
+        if not result.startswith(b"%PDF-"):
+            raise ValueError("stripped output is not a valid PDF stream")
+        return result
+    except BadRequestError:
+        raise
+    except Exception as exc:  # fail-closed：不原样放行无法剥离元数据的 PDF
+        logger.warning("strip_pdf_metadata rejected unparseable PDF: %s", exc)
+        raise BadRequestError(
+            "无法解析或剥离元数据的 PDF 文件，不允许上传",
+            code=40002,
+        ) from exc
+
+
+def _sanitize_docx_part(part_name: str, data: bytes) -> bytes:
+    """按 OOXML 部件类型清理身份字段：core/app/custom 属性、批注作者与 people 名单。"""
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError:
+        return data
+
+    if part_name in DOCX_SENSITIVE_PARTS:
+        for elem in root.iter():
+            local = elem.tag.rsplit("}", 1)[-1]
+            if part_name == "docProps/core.xml" and local in DOCX_SENSITIVE_CORE_FIELDS:
+                elem.text = ""
+            elif part_name == "docProps/app.xml" and local in DOCX_SENSITIVE_APP_FIELDS:
+                elem.text = ""
+                for child in list(elem):
+                    elem.remove(child)
+            elif part_name == "docProps/custom.xml" and elem.text and elem.text.strip():
+                # 自定义属性值可能包含姓名/单位等身份信息，统一清空
+                elem.text = ""
+    elif part_name.startswith("word/comments") or part_name == "word/people.xml":
+        for elem in root.iter():
+            for attr_name in list(elem.attrib):
+                local_attr = attr_name.rsplit("}", 1)[-1]
+                if local_attr in DOCX_IDENTITY_ATTRS:
+                    elem.attrib[attr_name] = ""
+            if part_name == "word/people.xml" and elem.text and elem.text.strip():
+                elem.text = ""
+
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
 def strip_docx_metadata(docx_bytes: bytes) -> bytes:
-    """剥离 .docx 附件 docProps/core.xml 中的 creator/lastModifiedBy/title/subject 等属性。"""
+    """剥离 .docx 的 core/app/custom 属性与批注/people 作者等可识别身份字段。"""
     try:
         src = zipfile.ZipFile(io.BytesIO(docx_bytes), "r")
     except zipfile.BadZipFile:
         return docx_bytes
 
     with src:
-        names = src.namelist()
-        core_name = "docProps/core.xml"
-        if core_name not in names:
-            return docx_bytes
         out_buffer = io.BytesIO()
         with zipfile.ZipFile(out_buffer, "w", compression=zipfile.ZIP_DEFLATED) as dst:
             for item in src.infolist():
                 data = src.read(item.filename)
-                if item.filename == core_name:
-                    try:
-                        root = ET.fromstring(data)
-                        for elem in root.iter():
-                            local = elem.tag.rsplit("}", 1)[-1]
-                            if local in DOCX_SENSITIVE_CORE_FIELDS:
-                                elem.text = ""
-                        data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-                    except ET.ParseError:
-                        pass
+                if item.filename in DOCX_SENSITIVE_PARTS or item.filename.startswith(
+                    "word/comments"
+                ) or item.filename == "word/people.xml":
+                    data = _sanitize_docx_part(item.filename, data)
                 dst.writestr(item, data)
         return out_buffer.getvalue()
 
@@ -242,13 +276,24 @@ class LocalFileStorage:
             raise BadRequestError(f"上传文件超过大小上限({max_mb}MB)", code=40002)
 
         final_content = content
-        # .zip 附件条目敏感词扫描
-        if ext == ".zip" and sensitive_keywords is not None:
-            scan_zip_sensitive_names(final_content, sensitive_keywords)
+        # .zip 附件条目敏感词扫描：不允许调用方缺省关键词跳过扫描
+        if ext == ".zip":
+            if sensitive_keywords is None:
+                raise BadRequestError(
+                    "上传 .zip 附件必须提供敏感词列表，禁止跳过条目名敏感词扫描",
+                    code=40002,
+                )
+            keyword_list = [kw.strip() for kw in sensitive_keywords if kw and kw.strip()]
+            if not keyword_list:
+                raise BadRequestError(
+                    "上传 .zip 附件必须提供非空敏感词列表，禁止跳过条目名敏感词扫描",
+                    code=40002,
+                )
+            scan_zip_sensitive_names(final_content, keyword_list)
         # main_thesis PDF 落盘剥离文档属性元数据
         if file_role == FileRole.MAIN_THESIS.value and ext == ".pdf":
             final_content = strip_pdf_metadata(final_content)
-        # .docx 附件落盘剥离 OOXML 核心文档属性
+        # .docx 附件落盘剥离 OOXML 文档属性与批注作者等身份字段
         if ext == ".docx":
             final_content = strip_docx_metadata(final_content)
 
@@ -322,7 +367,7 @@ class LocalFileStorage:
         """使用 SpooledTemporaryFile 流式聚合论文文件。
 
         blind_mode=True 时：彻底剔除 plagiarism_report 查重报告，所有条目使用不含学校/学院/学生/导师
-        信息的匿名编号文件名，并对 main_thesis 再次执行 PDF 元数据剥离防御。
+        信息的匿名编号文件名，并对全部 PDF/.docx 条目统一二次剥离元数据防御。
         """
         entry_list = list(entries)
         if blind_mode:
@@ -371,11 +416,15 @@ class LocalFileStorage:
                     final_arc = f"{stem}_{idx}{suffix}"
                     idx += 1
                 used_names.add(final_arc)
-                if blind_mode and item.file_role == FileRole.MAIN_THESIS.value and final_arc.endswith(".pdf"):
-                    stripped_pdf = strip_pdf_metadata(target_path.read_bytes())
-                    zf.writestr(final_arc, stripped_pdf)
-                else:
-                    zf.write(target_path, arcname=final_arc)
+                raw_bytes = target_path.read_bytes()
+                if blind_mode:
+                    # 双盲打包对所有 PDF/.docx 条目统一二次剥离元数据（含附件），不只处理主文档
+                    item_ext = Path(final_arc).suffix.lower()
+                    if item_ext == ".pdf":
+                        raw_bytes = strip_pdf_metadata(raw_bytes)
+                    elif item_ext == ".docx":
+                        raw_bytes = strip_docx_metadata(raw_bytes)
+                zf.writestr(final_arc, raw_bytes)
 
         spool.seek(0)
         return spool
@@ -451,6 +500,32 @@ def create_thesis_file_record(
 
 # 语义别名，便于跨轨道复用
 save_thesis_file_record = create_thesis_file_record
+
+
+def build_thesis_sensitive_keywords(
+    thesis: Any,
+    *,
+    school_name: str | None = None,
+    college_name: str | None = None,
+) -> list[str]:
+    """由论文身份字段组装 .zip 敏感词默认集合（学号/姓名/校名/学院/导师）。"""
+    candidates: list[Any] = [
+        getattr(thesis, "student_name", None),
+        getattr(thesis, "student_no", None),
+        getattr(thesis, "supervisor", None),
+        school_name,
+        college_name,
+    ]
+    keywords: list[str] = []
+    seen: set[str] = set()
+    for value in candidates:
+        if value is None:
+            continue
+        cleaned = str(value).strip()
+        if cleaned and cleaned.lower() not in seen:
+            seen.add(cleaned.lower())
+            keywords.append(cleaned)
+    return keywords
 
 
 def get_storage() -> StorageBackend:

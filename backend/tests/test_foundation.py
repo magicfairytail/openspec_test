@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import subprocess
 import sys
 import zipfile
@@ -280,7 +281,12 @@ def test_local_storage_upload_validation_and_zip_download(tmp_path: Path) -> Non
 
     # 合法 PDF 与附件上传
     main_meta = storage.save("毕业论文终稿.pdf", b"%PDF-1.4 sample content", "application/pdf")
-    att_meta = storage.save("实验数据附件.zip", b"PK\x03\x04dummy", "application/zip")
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w") as _zf:
+        _zf.writestr("data.txt", b"ok")
+    att_meta = storage.save(
+        "实验数据附件.zip", zip_buf.getvalue(), "application/zip", sensitive_keywords=["张三"]
+    )
     assert main_meta.object_key.endswith(".pdf")
     assert len(main_meta.sha256) == 64
 
