@@ -25,6 +25,6 @@
 
 ## 4. CI MySQL 8.0 服务容器与契约验收收口
 
-- [ ] 4.1 `[Contract/Test]` 更新 `.github/workflows/sdd-governance.yml` 增加 `mysql:8.0` 服务容器作业，在 CI 中实测真实 MySQL `alembic upgrade head` 与后端测试套件
+- [x] 4.1 `[Contract/Test]` 更新 `.github/workflows/sdd-governance.yml` 增加 `mysql:8.0` 服务容器作业，在 CI 中实测真实 MySQL `alembic upgrade head` 与后端测试套件
 - [x] 4.2 `[Contract/Test]` 编写 `backend/tests/test_foundation_amendment.py` 完整覆盖：含存量数据的 `0001 -> 0002 -> 0001` 无损迁移回填与 `>128B` 邮箱阻止有损降级、14 态流转与强制 `audit_logs`、动态模板 `C == pass_score` 与 `D == 0` 强校验及 `59.995 -> 60.00` 先舍入再判定、72 字节密码拦截、72h 临时密码过期拒登、254 字节邮箱经登录/发码/重置全模型放行入 `VARCHAR(512)` 与 `verification_codes.target` 哈希无明文、`id_card_hash` 唯一约束冲突、`token_version` 强制下线、单槽整改稿不失效原主文档、PDF/`.docx` 元数据剥离与 `.zip` 敏感词拦截、双盲 ZIP 剔除查重报告、共享中文 `%PDF-`、手机换绑短信不可用拒绑与普通通知降级、第 15 日不催办/第 16 日催办/驳回重算及站内消息个人隔离核销
 - [ ] 4.3 `[Contract/Test]` 执行后端 `pytest -v` 全部通过、前端 `npm run build` 零错误通过，并执行 `openspec validate "foundation-amendment" --strict` 校验通过后归档合入 `main`
