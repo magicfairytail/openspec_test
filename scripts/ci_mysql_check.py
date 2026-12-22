@@ -160,6 +160,19 @@ def _verify_main_round_trip(app_url: URL, root_url: URL, app_user: str, db_name:
         p_up = _run_alembic(url, "upgrade", "head")
         assert p_up.returncode == 0, "0002 upgrade failed"
 
+        with engine.connect() as conn:
+            charset, collation = conn.execute(text("SELECT @@character_set_server, @@collation_server")).one()
+            table_collation = conn.execute(
+                text(
+                    "SELECT TABLE_COLLATION FROM information_schema.TABLES "
+                    "WHERE TABLE_SCHEMA=:schema AND TABLE_NAME='sys_users'"
+                ),
+                {"schema": db_name},
+            ).scalar_one()
+        assert str(charset) == "utf8mb4", f"server charset must be utf8mb4, got {charset}"
+        assert str(table_collation) == "utf8mb4_unicode_ci", f"table collation mismatch: {table_collation}"
+        _log(f"[pass] MySQL server charset={charset}, collation={collation}; sys_users collation={table_collation}")
+
         inspector = inspect(engine)
         actual_tables = set(inspector.get_table_names()) - {"alembic_version"}
         assert actual_tables == EXPECTED_TABLES, (
