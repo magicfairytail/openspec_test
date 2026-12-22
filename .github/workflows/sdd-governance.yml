@@ -106,6 +106,7 @@ jobs:
         run: python ../scripts/ci_mysql_check.py
 
       - name: Run backend pytest suite on MySQL 8.0
+        if: always()
         working-directory: backend
         env:
           TEST_DATABASE_URL: mysql+pymysql://thesis_app:thesis_ci_password@127.0.0.1:3306/thesis_spotcheck_test?charset=utf8mb4

@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 from sqlalchemy import create_engine, inspect, text
@@ -428,11 +429,35 @@ def main() -> int:
     _log(f"Expected 21 tables: {len(EXPECTED_TABLES)}")
     assert len(EXPECTED_TABLES) == 21, f"expected 21 tables, got {len(EXPECTED_TABLES)}"
 
-    _verify_main_round_trip(app_url, root_url, app_user, base_db)
-    _verify_duplicate_email(app_url, root_url, app_user, f"{base_db}_dup_email")
-    _verify_duplicate_id_card(app_url, root_url, app_user, f"{base_db}_dup_idcard")
+    errors: list[str] = []
+    checks = [
+        ("main_round_trip", lambda: _verify_main_round_trip(app_url, root_url, app_user, base_db)),
+        ("duplicate_email", lambda: _verify_duplicate_email(app_url, root_url, app_user, f"{base_db}_dup_email")),
+        (
+            "duplicate_id_card",
+            lambda: _verify_duplicate_id_card(app_url, root_url, app_user, f"{base_db}_dup_idcard"),
+        ),
+    ]
+    for name, fn in checks:
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001
+            _log(f"[FAILED] {name}: {exc}")
+            _log(traceback.format_exc())
+            errors.append(f"{name}: {exc}")
 
-    _ensure_db(root_url, test_db, app_user, drop=True)
+    try:
+        _ensure_db(root_url, test_db, app_user, drop=True)
+    except Exception as exc:  # noqa: BLE001
+        _log(f"[FAILED] provision_test_db: {exc}")
+        _log(traceback.format_exc())
+        errors.append(f"provision_test_db: {exc}")
+
+    if errors:
+        _log("MYSQL 8.0 MIGRATION CHECKS FAILED:")
+        for item in errors:
+            _log(f"  - {item}")
+        return 1
     _log("ALL MYSQL 8.0 MIGRATION CHECKS PASSED")
     return 0
 
