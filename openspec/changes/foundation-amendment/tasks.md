@@ -19,9 +19,9 @@
 
 ## 3. 前端首次强制改密闭环与顶部未读消息铃铛
 
-- [ ] 3.1 `[Frontend]` 同步更新 `frontend/src/types/enums.ts`、`StatusTag.vue`（补齐 `NOT_SAMPLED` 与 `RECTIFIED_CLOSED` 14 态徽章）、`api/auth.ts` 与 `stores/auth.ts`
-- [ ] 3.2 `[Frontend]` 新增通用首次强制改密页 `frontend/src/views/auth/ForceChangePasswordView.vue` 并更新 `router/guard.ts`（当 `onboarding_required_type === 'change_password'` 时覆盖二级学院等全部角色强制先改密重登）
-- [ ] 3.3 `[Frontend]` 新增 `frontend/src/api/notifications.ts` 与顶部消息铃铛组件 `frontend/src/components/NotificationBell.vue` 并集成至 `LayoutShell.vue`（支持未读角标、通知抽屉与一键已读）
+- [x] 3.1 `[Frontend]` 同步更新 `frontend/src/types/enums.ts`、`StatusTag.vue`（补齐 `NOT_SAMPLED` 与 `RECTIFIED_CLOSED` 14 态徽章）、`api/auth.ts` 与 `stores/auth.ts`
+- [x] 3.2 `[Frontend]` 新增通用首次强制改密页 `frontend/src/views/auth/ForceChangePasswordView.vue` 并更新 `router/guard.ts`（当 `onboarding_required_type === 'change_password'` 时覆盖二级学院等全部角色强制先改密重登）
+- [x] 3.3 `[Frontend]` 新增 `frontend/src/api/notifications.ts` 与顶部消息铃铛组件 `frontend/src/components/NotificationBell.vue` 并集成至 `LayoutShell.vue`（支持未读角标、通知抽屉与一键已读）
 
 ## 4. CI MySQL 8.0 服务容器与契约验收收口
 
