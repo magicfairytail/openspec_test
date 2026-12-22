@@ -2,9 +2,10 @@ name: SDD Three-Layer Isolation & Quality Gate
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "release/**"]
   push:
-    branches: [main]
+    branches: [main, "release/**"]
+  workflow_dispatch:
 
 jobs:
   sdd-isolation-gate:
@@ -65,6 +66,52 @@ jobs:
       - name: Run backend pytest suite
         working-directory: backend
         run: pytest -v
+
+  mysql-8-tests:
+    name: MySQL 8.0 迁移与后端全量测试 (alembic + pytest)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root_ci_password
+          MYSQL_DATABASE: thesis_spotcheck
+          MYSQL_USER: thesis_app
+          MYSQL_PASSWORD: thesis_ci_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot_ci_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+          --character-set-server=utf8mb4
+          --collation-server=utf8mb4_unicode_ci
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: pip install -e "backend[dev]"
+
+      - name: Verify MySQL 8.0 migrations and schema (0001 -> head -> 0001 -> head)
+        working-directory: backend
+        env:
+          MYSQL_ROOT_URL: mysql+pymysql://root:root_ci_password@127.0.0.1:3306/
+          MYSQL_APP_URL: mysql+pymysql://thesis_app:thesis_ci_password@127.0.0.1:3306/thesis_spotcheck_ci?charset=utf8mb4
+          MYSQL_TEST_DB: thesis_spotcheck_test
+        run: python ../scripts/ci_mysql_check.py
+
+      - name: Run backend pytest suite on MySQL 8.0
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: mysql+pymysql://thesis_app:thesis_ci_password@127.0.0.1:3306/thesis_spotcheck_test?charset=utf8mb4
+        run: pytest -v -o addopts=""
 
   frontend-build:
     name: 前端类型检查与构建 (vue-tsc + vite build)
