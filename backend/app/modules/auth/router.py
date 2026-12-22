@@ -2,7 +2,7 @@
 
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.core.deps import CurrentUser, get_current_user
@@ -29,8 +29,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/login")
-def login(req: LoginRequest, db: Session = Depends(get_db)) -> dict:
-    return ok(authenticate_user(db, req))
+def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)) -> dict:
+    client_ip = request.client.host if request.client else None
+    return ok(authenticate_user(db, req, ip_address=client_ip))
 
 
 @router.post("/refresh")

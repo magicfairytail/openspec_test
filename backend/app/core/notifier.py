@@ -21,12 +21,20 @@ from app.core.security import decrypt_sensitive, hmac_index
 from app.db.base import utcnow
 from app.models.governance import AccessLog, Notification, RecheckRequest, SchoolFeedback
 from app.models.org_user import SysUser
+from app.models.review import ReviewAssignment
 from app.models.thesis import Thesis
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_NOTIFICATION_CHANNELS: tuple[str, ...] = ("in_app", "email", "sms")
-ALLOWED_ACCESS_EVENT_TYPES: frozenset[str] = frozenset({"workspace_open", "dashboard_open"})
+ALLOWED_ACCESS_EVENT_TYPES: frozenset[str] = frozenset({"login", "workspace_open", "dashboard_open"})
+
+# 多组长通知路由场景：
+# - 广播类：新批次 / 复审获批 -> 通知全体启用组长
+# - 轮次类：在途撤单 / 全员交卷 -> 优先通知当轮派发组长；无启用的当轮派发组长时兜底全体启用组长
+LEADER_BROADCAST_SCENARIOS: frozenset[str] = frozenset({"new_batch", "recheck_approved"})
+LEADER_ROUND_SCENARIOS: frozenset[str] = frozenset({"in_transit_cancel", "all_submitted"})
+LEADER_NOTIFICATION_SCENARIOS: frozenset[str] = LEADER_BROADCAST_SCENARIOS | LEADER_ROUND_SCENARIOS
 
 
 class ConsoleMockProvider:
@@ -334,6 +342,114 @@ def notify_user(
     return notification
 
 
+def list_active_expert_leaders(db: Session) -> list[SysUser]:
+    """返回全部启用状态的专家组组长（role=expert_leader, status=1）。"""
+    return list(
+        db.scalars(
+            select(SysUser)
+            .where(SysUser.role == "expert_leader", SysUser.status == 1)
+            .order_by(SysUser.id)
+        )
+    )
+
+
+def resolve_round_dispatch_leaders(db: Session, thesis_id: int, round_no: int) -> list[SysUser]:
+    """返回指定论文/轮次中参与非 cancelled 派发的启用组长（去重，按用户 ID 排序）。"""
+    leader_ids = list(
+        db.scalars(
+            select(ReviewAssignment.assigned_by)
+            .where(
+                ReviewAssignment.thesis_id == thesis_id,
+                ReviewAssignment.round_no == round_no,
+                ReviewAssignment.status != "cancelled",
+            )
+            .distinct()
+        )
+    )
+    if not leader_ids:
+        return []
+    return list(
+        db.scalars(
+            select(SysUser)
+            .where(
+                SysUser.id.in_(leader_ids),
+                SysUser.role == "expert_leader",
+                SysUser.status == 1,
+            )
+            .order_by(SysUser.id)
+        )
+    )
+
+
+def resolve_leader_notification_recipients(
+    db: Session,
+    scenario: str,
+    *,
+    thesis_id: int | None = None,
+    round_no: int | None = None,
+) -> list[SysUser]:
+    """公共多组长通知路由函数。
+
+    - new_batch / recheck_approved：通知全体启用组长；
+    - in_transit_cancel / all_submitted：优先通知当轮派发组长；当轮派发组长均被禁用（或不存在）时兜底全体启用组长。
+    """
+    if scenario in LEADER_BROADCAST_SCENARIOS:
+        return list_active_expert_leaders(db)
+    if scenario in LEADER_ROUND_SCENARIOS:
+        if thesis_id is None or round_no is None:
+            raise BadRequestError("在途撤单/全员交卷通知路由必须提供 thesis_id 与 round_no")
+        preferred = resolve_round_dispatch_leaders(db, thesis_id, round_no)
+        if preferred:
+            return preferred
+        return list_active_expert_leaders(db)
+    raise BadRequestError(f"不支持的组长通知路由场景: {scenario}")
+
+
+def notify_expert_leaders(
+    db: Session,
+    scenario: str,
+    *,
+    category: str = "",
+    title: str = "",
+    content: str = "",
+    thesis_id: int | None = None,
+    round_no: int | None = None,
+    channels: Iterable[str] | None = None,
+    priority: str = "normal",
+    metadata: dict[str, Any] | None = None,
+    dedupe_key: str | None = None,
+    commit: bool = True,
+) -> list[Notification]:
+    """按多组长路由场景解析接收人并下发通知（站内消息必发，其余通道沿用 notify_user 契约）。"""
+    recipients = resolve_leader_notification_recipients(
+        db, scenario, thesis_id=thesis_id, round_no=round_no
+    )
+    routing_metadata = dict(metadata or {})
+    routing_metadata.setdefault("routing_scenario", scenario)
+    notifications: list[Notification] = []
+    for recipient in recipients:
+        notifications.append(
+            notify_user(
+                db,
+                recipient,
+                category=category,
+                title=title,
+                content=content,
+                related_thesis_id=thesis_id,
+                channels=channels,
+                priority=priority,
+                metadata=routing_metadata,
+                dedupe_key=dedupe_key,
+                commit=False,
+            )
+        )
+    if commit and notifications:
+        db.commit()
+        for item in notifications:
+            db.refresh(item)
+    return notifications
+
+
 def record_access_log(
     db: Session,
     user: Any = None,
@@ -483,7 +599,7 @@ def scan_overdue_failed_theses(
                 title=title,
                 content=content,
                 related_thesis_id=thesis.id,
-                channels=("in_app", "email", "sms"),
+                channels=("in_app", "email"),
                 priority="high",
                 metadata={
                     "anchor_date": anchor_str,

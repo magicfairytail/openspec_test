@@ -10,22 +10,24 @@ from sqlalchemy.orm import Session
 
 from app.core.enums import ThesisStatus, UserRole
 from app.core.exceptions import ConflictError
-from app.core.state_machine import assert_thesis_transition
+from app.core.state_machine import SYSTEM_ACTOR_ROLE, assert_thesis_transition
 from app.models.governance import AuditLog
 from app.models.review import ReviewAssignment
 from app.models.thesis import Thesis
 
 
 def _extract_actor(actor: Any) -> tuple[int | None, str]:
-    """支持 CurrentUser、dict 或带 id/role 的任意对象。"""
+    """支持 CurrentUser、dict、角色字符串或带 id/role 的任意对象；None 视为系统行动者。"""
     if actor is None:
-        return None, "anonymous"
+        return None, SYSTEM_ACTOR_ROLE
+    if isinstance(actor, str):
+        return None, actor
     if isinstance(actor, dict):
         actor_id = actor.get("id", actor.get("user_id"))
-        role = actor.get("role", "anonymous")
+        role = actor.get("role") or SYSTEM_ACTOR_ROLE
     else:
         actor_id = getattr(actor, "id", None)
-        role = getattr(actor, "role", None) or getattr(actor, "actor_role", None) or "anonymous"
+        role = getattr(actor, "role", None) or getattr(actor, "actor_role", None) or SYSTEM_ACTOR_ROLE
     if isinstance(role, UserRole):
         role = role.value
     return (int(actor_id) if actor_id is not None else None), str(role)
@@ -95,7 +97,8 @@ def transition_thesis_status(
     current_status = ThesisStatus(thesis.status)
     target = ThesisStatus(target_status) if isinstance(target_status, str) else target_status
     actor_user_id, actor_role_str = _extract_actor(actor)
-    actor_role = UserRole(actor_role_str)
+    # 不强制转换为 UserRole，支持 "system" 系统自动行动者与未知角色（由状态机统一返回 40300）
+    actor_role = actor_role_str
 
     assert_thesis_transition(current_status, target, actor_role)
 
@@ -119,7 +122,7 @@ def transition_thesis_status(
     record_audit_log(
         db,
         actor_user_id=actor_user_id,
-        actor_role=actor_role.value,
+        actor_role=actor_role,
         action="thesis_status_transition",
         resource_type="thesis",
         resource_id=str(thesis.id),

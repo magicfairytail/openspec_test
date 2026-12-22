@@ -663,7 +663,12 @@ def test_storage_validation_matrix_and_blind_zip_edges(tmp_path: Path, db_sessio
         assert meta.object_key.endswith(".pdf")
         assert len(meta.sha256) == 64
     for name in ("a.pdf", "b.doc", "c.docx", "d.zip"):
-        storage.save(name, _make_zip({"readme.txt": b"ok"}) if name.endswith(".zip") else b"content", file_role="attachment")
+        storage.save(
+            name,
+            _make_zip({"readme.txt": b"ok"}) if name.endswith(".zip") else b"content",
+            file_role="attachment",
+            sensitive_keywords=["张三"] if name.endswith(".zip") else None,
+        )
 
     invalid_calls = [
         ("evil.sh", b"#!/bin/sh", "attachment"),
@@ -701,8 +706,10 @@ def test_storage_validation_matrix_and_blind_zip_edges(tmp_path: Path, db_sessio
         storage.open_stream("2099/01/not-exist.pdf")
     assert missing_exc.value.code == 40400
 
-    # 无法解析的最小 PDF 兜底保留原字节
-    assert strip_pdf_metadata(b"%PDF-1.4 broken") == b"%PDF-1.4 broken"
+    # 无法解析的最小 PDF 不得 fail-open 原样放行，统一拒绝（40002）
+    with pytest.raises(BadRequestError) as bad_pdf_exc:
+        strip_pdf_metadata(b"%PDF-1.4 broken")
+    assert bad_pdf_exc.value.code == 40002
 
     # 单槽/多附件：查重报告独立版本化，整改附件多份并存
     school, college, user = _make_org(db_session, "zip2")
@@ -1013,7 +1020,7 @@ def test_access_ping_validation_ip_hash_and_audit_isolation(client: TestClient, 
     )
     assert ping.status_code == 200
     assert ping.json()["data"] == {"recorded": True}
-    logs = list(db_session.scalars(select(AccessLog)))
+    logs = list(db_session.scalars(select(AccessLog).where(AccessLog.event_type == "workspace_open")))
     assert len(logs) == 1
     assert logs[0].event_type == "workspace_open"
     assert logs[0].path == "/college/workspace"
