@@ -82,8 +82,6 @@ const rules: FormRules = {
           }
         } else if (bytes > MAX_PASSWORD_BYTES) {
           cb(new Error('密码 UTF-8 编码长度不能超过 72 字节'))
-        } else if (val === form.old_password) {
-          cb(new Error('新密码不能与初始临时密码相同'))
         } else {
           cb()
         }
@@ -120,6 +118,8 @@ async function handleSubmit() {
     })
     ElMessage.success('密码修改成功，请使用新密码重新登录')
     await router.replace('/login')
+  } catch {
+    // 失败提示已由 http 响应拦截器统一展示，此处吞掉异常避免未处理的 Promise rejection
   } finally {
     submitting.value = false
   }
