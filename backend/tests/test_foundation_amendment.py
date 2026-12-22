@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 from reportlab.lib.pagesizes import A4
@@ -153,6 +154,89 @@ def _run_alembic(db_url: str, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _schema_snapshot(db_url: str) -> dict[str, dict[str, object]]:
+    """采集 SQLite schema（表/列/索引/唯一约束/外键），用于断言预检失败前后无 DDL 残留。"""
+    engine = create_engine(db_url)
+    try:
+        inspector = sa.inspect(engine)
+        snapshot: dict[str, dict[str, object]] = {}
+        for table in sorted(inspector.get_table_names()):
+            if table == "alembic_version":
+                continue
+            snapshot[table] = {
+                "columns": sorted(
+                    (col["name"], str(col["type"]), bool(col.get("nullable")))
+                    for col in inspector.get_columns(table)
+                ),
+                "indexes": sorted(
+                    (idx["name"], tuple(idx["column_names"] or ()))
+                    for idx in inspector.get_indexes(table)
+                ),
+                "uniques": sorted(
+                    (uc["name"], tuple(uc["column_names"]))
+                    for uc in inspector.get_unique_constraints(table)
+                ),
+                "foreign_keys": sorted(
+                    (
+                        tuple(fk["constrained_columns"]),
+                        fk["referred_table"],
+                        tuple(fk["referred_columns"]),
+                    )
+                    for fk in inspector.get_foreign_keys(table)
+                ),
+            }
+        return snapshot
+    finally:
+        engine.dispose()
+
+
+def _review_assignment_constraints(db_url: str) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
+    engine = create_engine(db_url)
+    try:
+        inspector = sa.inspect(engine)
+        indexes = {
+            str(idx["name"]): tuple(idx["column_names"] or ())
+            for idx in inspector.get_indexes("review_assignments")
+        }
+        uniques = {
+            str(uc["name"]): tuple(uc["column_names"])
+            for uc in inspector.get_unique_constraints("review_assignments")
+        }
+        return indexes, uniques
+    finally:
+        engine.dispose()
+
+
+def _seed_org_for_migration(conn) -> tuple[int, int, int]:
+    conn.execute(
+        text(
+            "INSERT INTO schools (school_code, school_name, province, city_address, student_count, "
+            "profile_completed, status, created_at, updated_at) VALUES "
+            "('SC91001', '预检大学', '四川省', '成都市', 1000, 1, 1, '2026-01-01', '2026-01-01')"
+        )
+    )
+    school_id = int(conn.execute(text("SELECT id FROM schools")).scalar_one())
+    conn.execute(
+        text(
+            "INSERT INTO colleges (school_id, college_code, college_name, created_at, updated_at) "
+            "VALUES (:sid, 'C91001', '预检学院', '2026-01-01', '2026-01-01')"
+        ),
+        {"sid": school_id},
+    )
+    college_id = int(conn.execute(text("SELECT id FROM colleges")).scalar_one())
+    conn.execute(
+        text(
+            "INSERT INTO sys_users (username, email, password_hash, role, school_id, college_id, real_name, "
+            "is_first_login, status, failed_login_count, created_at, updated_at) VALUES "
+            "('preflight_user', 'preflight@example.com', 'legacy-hash', 'academic_affairs', :sid, :cid, "
+            "'预检用户', 1, 1, 0, '2026-01-01', '2026-01-01')"
+        ),
+        {"sid": school_id, "cid": college_id},
+    )
+    user_id = int(conn.execute(text("SELECT id FROM sys_users")).scalar_one())
+    return school_id, college_id, user_id
+
+
 def _unread_count(tc: TestClient, token: str) -> int:
     resp = tc.get("/api/v1/notifications/unread-count", headers=_auth_header(token))
     assert resp.status_code == 200
@@ -225,6 +309,203 @@ def test_0002_migration_backfill_and_downgrade_guard(tmp_path: Path) -> None:
         restored = conn.execute(text("SELECT email, is_first_login FROM sys_users WHERE username='legacy_user'")).fetchone()
         assert restored[0] == legacy_email
     engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("email_a", "email_b"),
+    [
+        ("Dup.User@Example.COM", "dup.user@example.com"),
+        ("dup@example.com", " dup@example.com"),
+    ],
+)
+def test_0002_migration_duplicate_email_aborts_before_any_ddl(
+    tmp_path: Path, email_a: str, email_b: str
+) -> None:
+    db_url = f"sqlite:///{(tmp_path / 'dup_email_preflight.db').as_posix()}"
+    p = _run_alembic(db_url, "upgrade", "0001_initial_schema")
+    assert p.returncode == 0, p.stderr
+    baseline = _schema_snapshot(db_url)
+
+    engine = create_engine(db_url)
+    with engine.begin() as conn:
+        _seed_org_for_migration(conn)
+        for username, email in [("dup_1", email_a), ("dup_2", email_b)]:
+            conn.execute(
+                text(
+                    "INSERT INTO sys_users (username, email, password_hash, role, real_name, "
+                    "is_first_login, status, failed_login_count, created_at, updated_at) VALUES "
+                    "(:username, :email, 'legacy-hash', 'academic_affairs', '重复用户', 0, 1, 0, "
+                    "'2026-01-01', '2026-01-01')"
+                ),
+                {"username": username, "email": email},
+            )
+
+    p_fail = _run_alembic(db_url, "upgrade", "head")
+    assert p_fail.returncode != 0
+    output = p_fail.stdout + p_fail.stderr
+    assert "重复" in output or "email_hash" in output
+
+    # 预检在任何 DDL 之前失败：schema 必须与 0001 完全一致（无新列/索引/表残留）
+    assert _schema_snapshot(db_url) == baseline
+    with engine.begin() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001_initial_schema"
+        rows = conn.execute(text("SELECT username, email FROM sys_users ORDER BY username")).fetchall()
+        assert [tuple(row) for row in rows] == [
+            ("dup_1", email_a),
+            ("dup_2", email_b),
+            ("preflight_user", "preflight@example.com"),
+        ]
+        conn.execute(text("DELETE FROM sys_users WHERE username='dup_2'"))
+
+    # 修正重复数据后可原地干净重试
+    p_retry = _run_alembic(db_url, "upgrade", "head")
+    assert p_retry.returncode == 0, p_retry.stderr
+    with engine.begin() as conn:
+        assert (
+            conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            == "0002_foundation_amendment"
+        )
+    engine.dispose()
+
+
+def test_0002_migration_duplicate_id_card_hash_aborts_before_any_ddl(tmp_path: Path) -> None:
+    db_url = f"sqlite:///{(tmp_path / 'dup_id_card_preflight.db').as_posix()}"
+    p = _run_alembic(db_url, "upgrade", "0001_initial_schema")
+    assert p.returncode == 0, p.stderr
+    baseline = _schema_snapshot(db_url)
+
+    engine = create_engine(db_url)
+    with engine.begin() as conn:
+        school_id, _, user_id = _seed_org_for_migration(conn)
+        conn.execute(
+            text(
+                "INSERT INTO sys_users (username, email, password_hash, role, school_id, real_name, "
+                "is_first_login, status, failed_login_count, created_at, updated_at) VALUES "
+                "('expert_2', 'expert2@example.com', 'legacy-hash', 'expert', :sid, '专家二', "
+                "0, 1, 0, '2026-01-01', '2026-01-01')"
+            ),
+            {"sid": school_id},
+        )
+        user_2 = int(conn.execute(text("SELECT id FROM sys_users WHERE username='expert_2'")).scalar_one())
+        for uid in (user_id, user_2):
+            conn.execute(
+                text(
+                    "INSERT INTO expert_profiles (user_id, real_name, organization, school_id, title, "
+                    "major_field, bank_name, id_card_hash, profile_completed, created_at, updated_at) "
+                    "VALUES (:uid, '专家', '单位', :sid, '', '', '', 'dup-id-card-hash', 1, "
+                    "'2026-01-01', '2026-01-01')"
+                ),
+                {"uid": uid, "sid": school_id},
+            )
+
+    p_fail = _run_alembic(db_url, "upgrade", "head")
+    assert p_fail.returncode != 0
+    output = p_fail.stdout + p_fail.stderr
+    assert "身份证" in output or "id_card_hash" in output
+
+    assert _schema_snapshot(db_url) == baseline
+    with engine.begin() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001_initial_schema"
+        assert conn.execute(text("SELECT COUNT(*) FROM expert_profiles")).scalar_one() == 2
+        assert conn.execute(text("SELECT COUNT(*) FROM sys_users")).scalar_one() == 2
+        conn.execute(
+            text(
+                "UPDATE expert_profiles SET id_card_hash = 'unique-id-card-hash' "
+                "WHERE user_id = (SELECT id FROM sys_users WHERE username='expert_2')"
+            )
+        )
+
+    p_retry = _run_alembic(db_url, "upgrade", "head")
+    assert p_retry.returncode == 0, p_retry.stderr
+    with engine.begin() as conn:
+        assert (
+            conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            == "0002_foundation_amendment"
+        )
+    engine.dispose()
+
+
+def test_0002_migration_duplicate_school_feedback_aborts_before_any_ddl(tmp_path: Path) -> None:
+    db_url = f"sqlite:///{(tmp_path / 'dup_feedback_preflight.db').as_posix()}"
+    p = _run_alembic(db_url, "upgrade", "0001_initial_schema")
+    assert p.returncode == 0, p.stderr
+    baseline = _schema_snapshot(db_url)
+
+    engine = create_engine(db_url)
+    with engine.begin() as conn:
+        school_id, college_id, user_id = _seed_org_for_migration(conn)
+        conn.execute(
+            text(
+                "INSERT INTO theses (thesis_code, school_id, college_id, uploader_user_id, title, "
+                "student_name, student_no, abstract, created_at, updated_at) VALUES "
+                "('T-FEEDBACK-1', :sid, :cid, :uid, '论文', '张三', '20220001', '', "
+                "'2026-01-01', '2026-01-01')"
+            ),
+            {"sid": school_id, "cid": college_id, "uid": user_id},
+        )
+        thesis_id = int(conn.execute(text("SELECT id FROM theses")).scalar_one())
+        for idx in (1, 2):
+            conn.execute(
+                text(
+                    "INSERT INTO school_feedbacks (thesis_id, leader_user_id, round_no, summary_comment, "
+                    "status_snapshot, pushed_at, created_at, updated_at) VALUES "
+                    "(:tid, :uid, 1, :comment, 'FAILED', '2026-01-01', '2026-01-01', '2026-01-01')"
+                ),
+                {"tid": thesis_id, "uid": user_id, "comment": f"第{idx}条重复反馈"},
+            )
+
+    p_fail = _run_alembic(db_url, "upgrade", "head")
+    assert p_fail.returncode != 0
+    output = p_fail.stdout + p_fail.stderr
+    assert "school_feedbacks" in output or "重复" in output
+
+    assert _schema_snapshot(db_url) == baseline
+    with engine.begin() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001_initial_schema"
+        assert conn.execute(text("SELECT COUNT(*) FROM school_feedbacks")).scalar_one() == 2
+        conn.execute(text("DELETE FROM school_feedbacks WHERE summary_comment = '第2条重复反馈'"))
+
+    p_retry = _run_alembic(db_url, "upgrade", "head")
+    assert p_retry.returncode == 0, p_retry.stderr
+    with engine.begin() as conn:
+        assert (
+            conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            == "0002_foundation_amendment"
+        )
+    engine.dispose()
+
+
+def test_0002_migration_review_assignment_constraint_order_roundtrip(tmp_path: Path) -> None:
+    db_url = f"sqlite:///{(tmp_path / 'review_assignment_order.db').as_posix()}"
+    p = _run_alembic(db_url, "upgrade", "0001_initial_schema")
+    assert p.returncode == 0, p.stderr
+
+    assignment_cols = ("thesis_id", "expert_user_id", "round_no")
+    indexes, uniques = _review_assignment_constraints(db_url)
+    assert uniques.get("uq_review_assign_thesis_expert_round") == assignment_cols
+    assert "ix_review_assignments_thesis_expert_round" not in indexes
+
+    # upgrade：先建普通索引 ix_，再 drop 唯一约束 uq_（MySQL FK 支撑索引顺序）
+    p_up = _run_alembic(db_url, "upgrade", "head")
+    assert p_up.returncode == 0, p_up.stderr
+    indexes, uniques = _review_assignment_constraints(db_url)
+    assert indexes.get("ix_review_assignments_thesis_expert_round") == assignment_cols
+    assert "uq_review_assign_thesis_expert_round" not in uniques
+    assert all(cols != assignment_cols for cols in uniques.values())
+
+    # downgrade：先恢复唯一约束，再 drop 普通索引（与 upgrade 对称，避免 MySQL 1553）
+    p_down = _run_alembic(db_url, "downgrade", "0001_initial_schema")
+    assert p_down.returncode == 0, p_down.stderr
+    indexes, uniques = _review_assignment_constraints(db_url)
+    assert uniques.get("uq_review_assign_thesis_expert_round") == assignment_cols
+    assert "ix_review_assignments_thesis_expert_round" not in indexes
+
+    # 0001 -> 0002 -> 0001 -> 0002 往返
+    p_reup = _run_alembic(db_url, "upgrade", "head")
+    assert p_reup.returncode == 0, p_reup.stderr
+    indexes, uniques = _review_assignment_constraints(db_url)
+    assert indexes.get("ix_review_assignments_thesis_expert_round") == assignment_cols
+    assert "uq_review_assign_thesis_expert_round" not in uniques
 
 
 # ---------------- 4.2.2 14 态状态机与强制审计 ----------------
