@@ -64,14 +64,16 @@ def _run_alembic(db_url: str, *args: str) -> subprocess.CompletedProcess[str]:
 def _ensure_db(root_url: URL, db_name: str, app_user: str, *, drop: bool) -> None:
     root_engine = create_engine(root_url.set(database="mysql"), pool_pre_ping=True)
     try:
-        with root_engine.connect() as conn:
+        raw_conn = root_engine.raw_connection()
+        try:
+            cursor = raw_conn.cursor()
             if drop:
-                conn.exec_driver_sql(f"DROP DATABASE IF EXISTS `{db_name}`")
-            conn.exec_driver_sql(
-                f"CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-            )
-            conn.exec_driver_sql(f"GRANT ALL PRIVILEGES ON `{db_name}`.* TO '{app_user}'@'%'")
-            conn.commit()
+                cursor.execute(f"DROP DATABASE IF EXISTS `{db_name}`")
+            cursor.execute(f"CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+            cursor.execute(f"GRANT ALL PRIVILEGES ON `{db_name}`.* TO '{app_user}'@'%'")
+            raw_conn.commit()
+        finally:
+            raw_conn.close()
     finally:
         root_engine.dispose()
     _log(f"[setup] MySQL database `{db_name}` ready (utf8mb4 / utf8mb4_unicode_ci), granted to {app_user}")
