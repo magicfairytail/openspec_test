@@ -1,4 +1,4 @@
-"""全局论文生命周期状态机及跨轨道合法流转守卫。"""
+"""全局论文生命周期 14 态状态机及跨轨道合法流转守卫。"""
 
 from app.core.enums import ThesisStatus, UserRole
 from app.core.exceptions import ConflictError, ForbiddenError
@@ -13,14 +13,21 @@ ALLOWED_THESIS_TRANSITIONS: dict[ThesisStatus, dict[ThesisStatus, frozenset[User
         ThesisStatus.RETURNED: frozenset({UserRole.ACADEMIC_AFFAIRS}),
     },
     ThesisStatus.RETURNED: {
-        ThesisStatus.DRAFT: frozenset({UserRole.COLLEGE}),
+        # 取消 RETURNED -> DRAFT 歧义双路径，学院只能原地重报回 PENDING_SCHOOL
         ThesisStatus.PENDING_SCHOOL: frozenset({UserRole.COLLEGE}),
     },
     ThesisStatus.SUBMITTED: {
         ThesisStatus.SAMPLED: frozenset({UserRole.INSTITUTE_ADMIN}),
+        ThesisStatus.NOT_SAMPLED: frozenset({UserRole.INSTITUTE_ADMIN}),
+    },
+    ThesisStatus.NOT_SAMPLED: {
+        # 未派发批次作废回退
+        ThesisStatus.SUBMITTED: frozenset({UserRole.INSTITUTE_ADMIN}),
     },
     ThesisStatus.SAMPLED: {
         ThesisStatus.REVIEWING: frozenset({UserRole.EXPERT_LEADER}),
+        # 未派发批次作废回退（服务层额外校验不存在任何历史派发记录）
+        ThesisStatus.SUBMITTED: frozenset({UserRole.INSTITUTE_ADMIN}),
     },
     ThesisStatus.REVIEWING: {
         ThesisStatus.REVIEWED_PENDING: frozenset({UserRole.EXPERT, UserRole.EXPERT_LEADER}),
@@ -40,9 +47,18 @@ ALLOWED_THESIS_TRANSITIONS: dict[ThesisStatus, dict[ThesisStatus, frozenset[User
     ThesisStatus.RECTIFYING: {
         ThesisStatus.RECTIFIED: frozenset({UserRole.COLLEGE}),
     },
+    ThesisStatus.RECTIFIED: {
+        ThesisStatus.RECTIFIED_CLOSED: frozenset({UserRole.ACADEMIC_AFFAIRS}),
+        ThesisStatus.RECTIFYING: frozenset({UserRole.ACADEMIC_AFFAIRS}),
+    },
     ThesisStatus.PASSED: {},
-    ThesisStatus.RECTIFIED: {},
+    ThesisStatus.RECTIFIED_CLOSED: {},
 }
+
+# 作废未派发批次时允许统一回退至 SUBMITTED 的状态
+VOID_ROLLBACK_TARGET_STATUSES: frozenset[ThesisStatus] = frozenset(
+    {ThesisStatus.SAMPLED, ThesisStatus.NOT_SAMPLED}
+)
 
 
 def can_transition_thesis(

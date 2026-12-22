@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-import pytest
 from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -330,27 +329,47 @@ def test_rbac_org_scope_and_first_login_guard(db_session: Session) -> None:
         assert r_cross_college.json()["code"] == 40300
 
         # 3) 首次登录强制初始化守卫 (40301):
-        # /auth/me 放行并返回 onboarding_required_type
+        # 新账号默认处于 must_change_password 态，前端优先引导改密
         me_jwc_new = tc.get("/api/v1/auth/me", headers=_auth_header(jwc_new_tok))
         assert me_jwc_new.status_code == 200
-        assert me_jwc_new.json()["data"]["onboarding_required_type"] == "school_profile"
+        assert me_jwc_new.json()["data"]["onboarding_required_type"] == "change_password"
+        assert me_jwc_new.json()["data"]["must_change_password"] is True
 
         me_exp_new = tc.get("/api/v1/auth/me", headers=_auth_header(expert_new_tok))
         assert me_exp_new.status_code == 200
-        assert me_exp_new.json()["data"]["onboarding_required_type"] == "expert_profile_and_password"
+        assert me_exp_new.json()["data"]["onboarding_required_type"] == "change_password"
 
         # 常规业务接口拦截并返回 40301
         r_block_jwc = tc.get("/api/v1/_probe/initialized-only", headers=_auth_header(jwc_new_tok))
         assert r_block_jwc.status_code == 403
         assert r_block_jwc.json()["code"] == 40301
+        assert r_block_jwc.json()["data"]["onboarding_required_type"] == "change_password"
 
         r_block_exp = tc.get("/api/v1/_probe/initialized-only", headers=_auth_header(expert_new_tok))
         assert r_block_exp.status_code == 403
         assert r_block_exp.json()["code"] == 40301
 
-        # 完成首次初始化后自动放行
+        # 改密完成后：新入驻教务处继续被引导补全学校信息，专家继续被引导补全专家档案
+        u_jwc = db_session.scalar(select(SysUser).where(SysUser.username == "jwc_new"))
         u_exp = db_session.scalar(select(SysUser).where(SysUser.username == "expert_new"))
-        assert u_exp is not None
-        u_exp.is_first_login = False
+        assert u_jwc is not None and u_exp is not None
+        u_jwc.must_change_password = False
+        u_exp.must_change_password = False
         db_session.commit()
+
+        me_jwc_after = tc.get("/api/v1/auth/me", headers=_auth_header(jwc_new_tok))
+        assert me_jwc_after.json()["data"]["onboarding_required_type"] == "school_profile"
+        me_exp_after = tc.get("/api/v1/auth/me", headers=_auth_header(expert_new_tok))
+        assert me_exp_after.json()["data"]["onboarding_required_type"] == "expert_onboarding"
+        assert tc.get("/api/v1/_probe/initialized-only", headers=_auth_header(jwc_new_tok)).status_code == 403
+
+        # 完成角色对应的档案初始化后自动放行
+        school = db_session.scalar(select(SysUser).where(SysUser.username == "jwc_new"))
+        assert school is not None and school.school is not None
+        school.school.profile_completed = True
+        profile = u_exp.expert_profile
+        assert profile is not None
+        profile.profile_completed = True
+        db_session.commit()
+        assert tc.get("/api/v1/_probe/initialized-only", headers=_auth_header(jwc_new_tok)).status_code == 200
         assert tc.get("/api/v1/_probe/initialized-only", headers=_auth_header(expert_new_tok)).status_code == 200

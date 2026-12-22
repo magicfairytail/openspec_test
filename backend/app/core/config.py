@@ -44,6 +44,22 @@ class Settings(BaseSettings):
     storage_root: str = str(PROJECT_ROOT / "data" / "uploads")
     max_upload_size_mb: int = 50
 
+    # 邮件（SMTP）通知网关配置
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = True
+
+    # 短信（HTTP）通知网关配置: mock 仅开发/测试日志模拟；http 走真实网关；none 表示不可用
+    sms_provider: Literal["mock", "http", "none"] = "mock"
+    sms_api_url: str = ""
+    sms_api_key: str = ""
+    sms_sign_name: str = "四川省教育评估院"
+    sms_timeout_seconds: int = 10
+
     # CORS
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 

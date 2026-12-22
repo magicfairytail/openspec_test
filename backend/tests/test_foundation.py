@@ -175,6 +175,7 @@ def test_baseline_schema_has_all_18_tables_and_enforces_constraints(db_session: 
         "verification_codes",
         "sampling_rules",
         "sampling_batches",
+        "sampling_batch_items",
         "theses",
         "thesis_files",
         "review_rubrics",
@@ -186,6 +187,8 @@ def test_baseline_schema_has_all_18_tables_and_enforces_constraints(db_session: 
         "recheck_requests",
         "rectification_records",
         "audit_logs",
+        "notifications",
+        "access_logs",
     }
     assert expected_tables == set(Base.metadata.tables.keys())
 
