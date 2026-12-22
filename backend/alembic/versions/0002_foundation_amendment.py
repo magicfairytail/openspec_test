@@ -38,8 +38,63 @@ def _batch(table: str):
     return op.batch_alter_table(table, naming_convention=NAMING_CONVENTION)
 
 
+def _preflight_upgrade_data(bind) -> list[tuple[int, str | None, bool, str | None]]:
+    """在任何 DDL 之前完成存量数据校验。
+
+    MySQL 的 DDL 会隐式提交且不可回滚；若数据校验与 DDL 交错执行，校验失败会留下
+    「半成品 schema」（alembic_version 仍为 0001，但部分新列/索引已落库），修正数据后
+    也无法直接重试 upgrade。因此所有会阻断升级的检查必须前移到第一条 DDL 之前，
+    保证失败时数据库结构与数据保持 0001 原状，修正数据后可重新 upgrade head。
+    """
+    from app.core.security import hmac_index
+
+    legacy_rows = bind.execute(
+        sa.text("SELECT id, email, is_first_login FROM sys_users")
+    ).fetchall()
+    seen_hashes: dict[str, int] = {}
+    prepared_users: list[tuple[int, str | None, bool, str | None]] = []
+    for row in legacy_rows:
+        user_id = row[0]
+        legacy_email = row[1]
+        is_first_login = bool(row[2])
+        raw_email: str | None = None
+        digest: str | None = None
+        if legacy_email is not None and str(legacy_email).strip():
+            raw_email = str(legacy_email).strip()
+            digest = hmac_index(raw_email)
+            if digest in seen_hashes:
+                raise RuntimeError(
+                    f"存量邮箱存在重复，无法建立 email_hash 唯一索引: user_id={user_id} 与 {seen_hashes[digest]}"
+                )
+            seen_hashes[digest] = user_id
+        prepared_users.append((user_id, raw_email, is_first_login, digest))
+
+    duplicate_id_cards = bind.execute(
+        sa.text(
+            "SELECT id_card_hash, COUNT(*) AS cnt FROM expert_profiles "
+            "WHERE id_card_hash IS NOT NULL GROUP BY id_card_hash HAVING COUNT(*) > 1"
+        )
+    ).fetchall()
+    if duplicate_id_cards:
+        raise RuntimeError("存量专家身份证哈希存在重复，无法建立 uq_expert_profiles_id_card_hash 唯一约束")
+
+    duplicate_feedbacks = bind.execute(
+        sa.text(
+            "SELECT thesis_id, round_no, COUNT(*) AS cnt FROM school_feedbacks "
+            "GROUP BY thesis_id, round_no HAVING COUNT(*) > 1"
+        )
+    ).fetchall()
+    if duplicate_feedbacks:
+        raise RuntimeError("存量 school_feedbacks 存在重复 (thesis_id, round_no)，无法建立唯一约束")
+
+    return prepared_users
+
+
 def upgrade() -> None:
     bind = op.get_bind()
+
+    # ---------- 0. 数据预检（必须先于任何 DDL，避免 MySQL 非事务 DDL 留下半成品 schema） ----------
+    prepared_users = _preflight_upgrade_data(bind)
 
     # ---------- 1. schools.city_code ----------
     with _batch("schools") as batch_op:
@@ -62,22 +117,8 @@ def upgrade() -> None:
 
     from app.core.security import encrypt_sensitive, hmac_index
 
-    legacy_rows = bind.execute(
-        sa.text("SELECT id, email, is_first_login FROM sys_users")
-    ).fetchall()
-    seen_hashes: dict[str, int] = {}
-    for row in legacy_rows:
-        user_id = row[0]
-        legacy_email = row[1]
-        is_first_login = bool(row[2])
-        if legacy_email is not None and str(legacy_email).strip():
-            raw_email = str(legacy_email).strip()
-            digest = hmac_index(raw_email)
-            if digest in seen_hashes:
-                raise RuntimeError(
-                    f"存量邮箱存在重复，无法建立 email_hash 唯一索引: user_id={user_id} 与 {seen_hashes[digest]}"
-                )
-            seen_hashes[digest] = user_id
+    for user_id, raw_email, is_first_login, digest in prepared_users:
+        if raw_email is not None and digest is not None:
             bind.execute(
                 sa.text(
                     "UPDATE sys_users SET email_enc = :email_enc, email_hash = :email_hash, "
@@ -122,14 +163,7 @@ def upgrade() -> None:
         )
 
     # ---------- 3. expert_profiles: is_external + id_card_hash 唯一约束 ----------
-    duplicate_id_cards = bind.execute(
-        sa.text(
-            "SELECT id_card_hash, COUNT(*) AS cnt FROM expert_profiles "
-            "WHERE id_card_hash IS NOT NULL GROUP BY id_card_hash HAVING COUNT(*) > 1"
-        )
-    ).fetchall()
-    if duplicate_id_cards:
-        raise RuntimeError("存量专家身份证哈希存在重复，无法建立 uq_expert_profiles_id_card_hash 唯一约束")
+    # 重复 id_card_hash 已在 _preflight_upgrade_data 中校验（先于任何 DDL）。
     with _batch("expert_profiles") as batch_op:
         batch_op.add_column(
             sa.Column("is_external", sa.Boolean(), nullable=False, server_default=sa.false())
@@ -225,17 +259,20 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column("parent_rubric_id", FK_BIGINT, nullable=True))
 
     # ---------- 9. review_assignments 改派与模板锁定扩展 ----------
+    # MySQL 以唯一索引 uq_review_assign_thesis_expert_round 作为 FK
+    # review_assignments.thesis_id -> theses.id 的支撑索引，直接 DROP INDEX 会报 1553。
+    # 必须先创建同列普通索引接管 FK 支撑，再删除唯一约束（最终形态仅保留普通索引）。
+    op.create_index(
+        "ix_review_assignments_thesis_expert_round",
+        "review_assignments",
+        ["thesis_id", "expert_user_id", "round_no"],
+    )
     with _batch("review_assignments") as batch_op:
         batch_op.add_column(sa.Column("rubric_id", FK_BIGINT, nullable=True))
         batch_op.add_column(sa.Column("due_at", sa.DateTime(), nullable=True))
         batch_op.add_column(sa.Column("revoked_at", sa.DateTime(), nullable=True))
         batch_op.add_column(sa.Column("revoked_reason", sa.String(255), nullable=True))
         batch_op.drop_constraint("uq_review_assign_thesis_expert_round", type_="unique")
-    op.create_index(
-        "ix_review_assignments_thesis_expert_round",
-        "review_assignments",
-        ["thesis_id", "expert_user_id", "round_no"],
-    )
 
     # ---------- 10. review_records / review_item_scores 扩展 ----------
     with _batch("review_records") as batch_op:
@@ -249,14 +286,7 @@ def upgrade() -> None:
         )
 
     # ---------- 11. school_feedbacks 轮次唯一约束与匿名快照 ----------
-    duplicate_feedbacks = bind.execute(
-        sa.text(
-            "SELECT thesis_id, round_no, COUNT(*) AS cnt FROM school_feedbacks "
-            "GROUP BY thesis_id, round_no HAVING COUNT(*) > 1"
-        )
-    ).fetchall()
-    if duplicate_feedbacks:
-        raise RuntimeError("存量 school_feedbacks 存在重复 (thesis_id, round_no)，无法建立唯一约束")
+    # 重复 (thesis_id, round_no) 已在 _preflight_upgrade_data 中校验（先于任何 DDL）。
     with _batch("school_feedbacks") as batch_op:
         batch_op.add_column(sa.Column("expert_opinions_snapshot_json", sa.Text(), nullable=True))
         batch_op.create_unique_constraint(
@@ -318,7 +348,20 @@ def upgrade() -> None:
 def downgrade() -> None:
     bind = op.get_bind()
 
-    # ---------- 0. 有损降级防护：>128 字节邮箱主动阻断截断 ----------
+    # ---------- 0. 有损降级 / 唯一冲突预检（先于任何 DDL，避免 MySQL 非事务 DDL 留下半成品 schema） ----------
+    duplicate_assignments = bind.execute(
+        sa.text(
+            "SELECT thesis_id, expert_user_id, round_no, COUNT(*) AS cnt FROM review_assignments "
+            "GROUP BY thesis_id, expert_user_id, round_no HAVING COUNT(*) > 1"
+        )
+    ).fetchall()
+    if duplicate_assignments:
+        raise RuntimeError(
+            "存在重复的评审派发记录 (thesis_id, expert_user_id, round_no)，无法重建 "
+            "uq_review_assign_thesis_expert_round 唯一约束，已阻止降级"
+        )
+
+    # 有损降级防护：>128 字节邮箱主动阻断截断
     from app.core.security import decrypt_sensitive
 
     email_rows = bind.execute(
@@ -367,7 +410,6 @@ def downgrade() -> None:
     op.drop_index("ix_audit_logs_created_at", table_name="audit_logs")
     op.drop_index("ix_theses_graduation_discipline_status", table_name="theses")
     op.drop_index("ix_schools_city_code", table_name="schools")
-    op.drop_index("ix_review_assignments_thesis_expert_round", table_name="review_assignments")
 
     with _batch("rectification_records") as batch_op:
         batch_op.drop_column("verify_comment")
@@ -394,6 +436,9 @@ def downgrade() -> None:
         batch_op.create_unique_constraint(
             "uq_review_assign_thesis_expert_round", ["thesis_id", "expert_user_id", "round_no"]
         )
+    # 对称顺序：先重建唯一约束（重新接管 FK thesis_id -> theses.id 的支撑索引），
+    # 再删除普通索引 ix_review_assignments_thesis_expert_round，避免 MySQL 1553。
+    op.drop_index("ix_review_assignments_thesis_expert_round", table_name="review_assignments")
 
     with _batch("review_rubrics") as batch_op:
         batch_op.drop_column("parent_rubric_id")

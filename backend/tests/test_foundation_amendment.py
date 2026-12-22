@@ -227,6 +227,308 @@ def test_0002_migration_backfill_and_downgrade_guard(tmp_path: Path) -> None:
     engine.dispose()
 
 
+def _sqlite_columns(engine, table: str) -> set[str]:
+    with engine.connect() as conn:
+        return {row[1] for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()}
+
+
+def _sqlite_tables(engine) -> set[str]:
+    with engine.connect() as conn:
+        return {
+            row[0]
+            for row in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()
+        }
+
+
+def _sqlite_indexes(engine, table: str) -> dict[str, tuple[bool, tuple[str, ...]]]:
+    with engine.connect() as conn:
+        result: dict[str, tuple[bool, tuple[str, ...]]] = {}
+        for row in conn.execute(text(f"PRAGMA index_list({table})")).fetchall():
+            name = row[1]
+            cols = tuple(
+                str(r[2]) for r in conn.execute(text(f"PRAGMA index_info({name})")).fetchall()
+            )
+            result[name] = (bool(row[2]), cols)
+        return result
+
+
+def _has_index(indexes: dict[str, tuple[bool, tuple[str, ...]]], unique: bool, cols: tuple[str, ...]) -> bool:
+    return any(is_unique is unique and index_cols == cols for is_unique, index_cols in indexes.values())
+
+
+def _assert_0001_schema_untouched(engine) -> None:
+    """0002 预检失败后 schema 必须保持 0001 原状（无 MySQL 半成品残留）。"""
+    assert "email" in _sqlite_columns(engine, "sys_users")
+    assert {
+        "email_enc",
+        "email_hash",
+        "must_change_password",
+        "initial_password_expires_at",
+        "token_version",
+    }.isdisjoint(_sqlite_columns(engine, "sys_users"))
+    assert "city_code" not in _sqlite_columns(engine, "schools")
+    assert "is_external" not in _sqlite_columns(engine, "expert_profiles")
+    assert "rubric_id" not in _sqlite_columns(engine, "review_assignments")
+    assert {"notifications", "access_logs", "sampling_batch_items"}.isdisjoint(_sqlite_tables(engine))
+    assert _has_index(_sqlite_indexes(engine, "review_assignments"), True, ("thesis_id", "expert_user_id", "round_no"))
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001_initial_schema"
+
+
+def _seed_migration_org(conn, suffix: str) -> tuple[int, int, int]:
+    conn.execute(
+        text(
+            "INSERT INTO schools (school_code, school_name, province, city_address, student_count, "
+            "profile_completed, status, created_at, updated_at) VALUES "
+            f"('SC{suffix}', '迁移测试大学', '四川省', '成都市', 1000, 1, 1, '2026-01-01', '2026-01-01')"
+        )
+    )
+    school_id = int(conn.execute(text("SELECT id FROM schools WHERE school_code=:code"), {"code": f"SC{suffix}"}).scalar_one())
+    conn.execute(
+        text(
+            "INSERT INTO colleges (school_id, college_code, college_name, created_at, updated_at) "
+            "VALUES (:sid, :code, '测试学院', '2026-01-01', '2026-01-01')"
+        ),
+        {"sid": school_id, "code": f"C{suffix}"},
+    )
+    college_id = int(
+        conn.execute(text("SELECT id FROM colleges WHERE college_code=:code"), {"code": f"C{suffix}"}).scalar_one()
+    )
+    conn.execute(
+        text(
+            "INSERT INTO sys_users (username, email, password_hash, role, school_id, real_name, "
+            "is_first_login, status, failed_login_count, created_at, updated_at) VALUES "
+            "(:username, :email, 'legacy-hash', 'college', :sid, '迁移用户', 0, 1, 0, "
+            "'2026-01-01', '2026-01-01')"
+        ),
+        {"username": f"mig_user_{suffix}", "email": f"mig_{suffix}@example.com", "sid": school_id},
+    )
+    user_id = int(
+        conn.execute(
+            text("SELECT id FROM sys_users WHERE username=:u"), {"u": f"mig_user_{suffix}"}
+        ).scalar_one()
+    )
+    return school_id, college_id, user_id
+
+
+def _insert_thesis(conn, school_id: int, college_id: int, user_id: int, code: str) -> int:
+    conn.execute(
+        text(
+            "INSERT INTO theses (thesis_code, school_id, college_id, uploader_user_id, title, "
+            "student_name, student_no, abstract, created_at, updated_at) VALUES "
+            "(:code, :sid, :cid, :uid, '迁移测试论文', '张三', '20220001', '', "
+            "'2026-01-01', '2026-01-01')"
+        ),
+        {"code": code, "sid": school_id, "cid": college_id, "uid": user_id},
+    )
+    return int(conn.execute(text("SELECT id FROM theses WHERE thesis_code=:code"), {"code": code}).scalar_one())
+
+
+def test_0002_duplicate_email_aborts_before_any_ddl_and_retries(tmp_path: Path) -> None:
+    db_url = f"sqlite:///{(tmp_path / 'dup_email_preflight.db').as_posix()}"
+    p = _run_alembic(db_url, "upgrade", "0001_initial_schema")
+    assert p.returncode == 0, p.stderr
+
+    engine = create_engine(db_url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO schools (school_code, school_name, province, city_address, student_count, "
+                    "profile_completed, status, created_at, updated_at) VALUES "
+                    "('SC90011', '重复邮箱大学', '四川省', '成都市', 1000, 1, 1, '2026-01-01', '2026-01-01')"
+                )
+            )
+            school_id = int(conn.execute(text("SELECT id FROM schools")).scalar_one())
+            for username, email in [("dup_1", "dup@example.com"), ("dup_2", " dup@example.com")]:
+                conn.execute(
+                    text(
+                        "INSERT INTO sys_users (username, email, password_hash, role, school_id, real_name, "
+                        "is_first_login, status, failed_login_count, created_at, updated_at) VALUES "
+                        "(:username, :email, 'legacy-hash', 'academic_affairs', :sid, '重复用户', 0, 1, 0, "
+                        "'2026-01-01', '2026-01-01')"
+                    ),
+                    {"username": username, "email": email, "sid": school_id},
+                )
+
+        p_fail = _run_alembic(db_url, "upgrade", "head")
+        assert p_fail.returncode != 0
+        output = p_fail.stdout + p_fail.stderr
+        assert "重复" in output or "email_hash" in output
+        _assert_0001_schema_untouched(engine)
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT username, email FROM sys_users ORDER BY username")).fetchall()
+            assert rows == [("dup_1", "dup@example.com"), ("dup_2", " dup@example.com")]
+
+        # 修正重复数据后可原样重试 upgrade head（无半成品列导致 Duplicate column name）
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM sys_users WHERE username='dup_2'"))
+        p_retry = _run_alembic(db_url, "upgrade", "head")
+        assert p_retry.returncode == 0, p_retry.stderr
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT email_enc, email_hash FROM sys_users WHERE username='dup_1'")
+            ).one()
+            assert decrypt_sensitive(row[0]) == "dup@example.com"
+            assert row[1] == hmac_index("dup@example.com")
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0002_foundation_amendment"
+        assignment_idx = _sqlite_indexes(engine, "review_assignments")
+        assert _has_index(assignment_idx, False, ("thesis_id", "expert_user_id", "round_no"))
+        assert _has_index(assignment_idx, True, ("thesis_id", "expert_user_id", "round_no")) is False
+        assert _has_index(_sqlite_indexes(engine, "sys_users"), True, ("email_hash",))
+
+        p_down = _run_alembic(db_url, "downgrade", "0001_initial_schema")
+        assert p_down.returncode == 0, p_down.stderr
+        assert _has_index(_sqlite_indexes(engine, "review_assignments"), True, ("thesis_id", "expert_user_id", "round_no"))
+        assert "ix_review_assignments_thesis_expert_round" not in _sqlite_indexes(engine, "review_assignments")
+    finally:
+        engine.dispose()
+
+
+def test_0002_duplicate_id_card_aborts_before_any_ddl_and_retries(tmp_path: Path) -> None:
+    db_url = f"sqlite:///{(tmp_path / 'dup_id_card_preflight.db').as_posix()}"
+    p = _run_alembic(db_url, "upgrade", "0001_initial_schema")
+    assert p.returncode == 0, p.stderr
+
+    engine = create_engine(db_url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO schools (school_code, school_name, province, city_address, student_count, "
+                    "profile_completed, status, created_at, updated_at) VALUES "
+                    "('SC90012', '重复证件大学', '四川省', '成都市', 1000, 1, 1, '2026-01-01', '2026-01-01')"
+                )
+            )
+            school_id = int(conn.execute(text("SELECT id FROM schools")).scalar_one())
+            user_ids: list[int] = []
+            for username in ("idc_1", "idc_2"):
+                conn.execute(
+                    text(
+                        "INSERT INTO sys_users (username, email, password_hash, role, school_id, real_name, "
+                        "is_first_login, status, failed_login_count, created_at, updated_at) VALUES "
+                        "(:username, :email, 'legacy-hash', 'expert', :sid, '专家', 0, 1, 0, "
+                        "'2026-01-01', '2026-01-01')"
+                    ),
+                    {"username": username, "email": f"{username}@example.com", "sid": school_id},
+                )
+                user_ids.append(
+                    int(conn.execute(text("SELECT id FROM sys_users WHERE username=:u"), {"u": username}).scalar_one())
+                )
+            for uid in user_ids:
+                conn.execute(
+                    text(
+                        "INSERT INTO expert_profiles (user_id, real_name, organization, school_id, title, "
+                        "major_field, bank_name, id_card_hash, profile_completed, created_at, updated_at) "
+                        "VALUES (:uid, '专家', '单位', :sid, '', '', '', 'dup-id-card-hash', 1, "
+                        "'2026-01-01', '2026-01-01')"
+                    ),
+                    {"uid": uid, "sid": school_id},
+                )
+
+        p_fail = _run_alembic(db_url, "upgrade", "head")
+        assert p_fail.returncode != 0
+        output = p_fail.stdout + p_fail.stderr
+        assert "身份证" in output or "id_card_hash" in output
+        _assert_0001_schema_untouched(engine)
+
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE expert_profiles SET id_card_hash = 'unique-id-card-hash' WHERE user_id = :uid"),
+                {"uid": user_ids[1]},
+            )
+        p_retry = _run_alembic(db_url, "upgrade", "head")
+        assert p_retry.returncode == 0, p_retry.stderr
+        assert _has_index(_sqlite_indexes(engine, "expert_profiles"), True, ("id_card_hash",))
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0002_foundation_amendment"
+    finally:
+        engine.dispose()
+
+
+def test_0002_duplicate_school_feedback_aborts_before_any_ddl_and_retries(tmp_path: Path) -> None:
+    db_url = f"sqlite:///{(tmp_path / 'dup_feedback_preflight.db').as_posix()}"
+    p = _run_alembic(db_url, "upgrade", "0001_initial_schema")
+    assert p.returncode == 0, p.stderr
+
+    engine = create_engine(db_url)
+    try:
+        with engine.begin() as conn:
+            school_id, college_id, user_id = _seed_migration_org(conn, "90013")
+            thesis_id = _insert_thesis(conn, school_id, college_id, user_id, "FB-DUP-1")
+            for _ in range(2):
+                conn.execute(
+                    text(
+                        "INSERT INTO school_feedbacks (thesis_id, leader_user_id, round_no, summary_comment, "
+                        "status_snapshot, pushed_at, created_at, updated_at) VALUES "
+                        "(:tid, :uid, 1, '重复反馈', 'SUBMITTED', '2026-01-01', '2026-01-01', '2026-01-01')"
+                    ),
+                    {"tid": thesis_id, "uid": user_id},
+                )
+
+        p_fail = _run_alembic(db_url, "upgrade", "head")
+        assert p_fail.returncode != 0
+        output = p_fail.stdout + p_fail.stderr
+        assert "school_feedbacks" in output or "重复" in output
+        _assert_0001_schema_untouched(engine)
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM school_feedbacks WHERE id = (SELECT MAX(id) FROM school_feedbacks)"))
+        p_retry = _run_alembic(db_url, "upgrade", "head")
+        assert p_retry.returncode == 0, p_retry.stderr
+        assert _has_index(_sqlite_indexes(engine, "school_feedbacks"), True, ("thesis_id", "round_no"))
+    finally:
+        engine.dispose()
+
+
+def test_0002_downgrade_duplicate_assignment_aborts_before_any_ddl_and_retries(tmp_path: Path) -> None:
+    db_url = f"sqlite:///{(tmp_path / 'dup_assignment_downgrade.db').as_posix()}"
+    p = _run_alembic(db_url, "upgrade", "0001_initial_schema")
+    assert p.returncode == 0, p.stderr
+
+    engine = create_engine(db_url)
+    try:
+        with engine.begin() as conn:
+            school_id, college_id, user_id = _seed_migration_org(conn, "90014")
+            thesis_id = _insert_thesis(conn, school_id, college_id, user_id, "ASG-DUP-1")
+
+        p_up = _run_alembic(db_url, "upgrade", "head")
+        assert p_up.returncode == 0, p_up.stderr
+        with engine.begin() as conn:
+            for _ in range(2):
+                conn.execute(
+                    text(
+                        "INSERT INTO review_assignments (thesis_id, expert_user_id, assigned_by, round_no, "
+                        "status, created_at, updated_at) VALUES (:tid, :uid, :uid, 1, 'cancelled', "
+                        "'2026-01-01', '2026-01-01')"
+                    ),
+                    {"tid": thesis_id, "uid": user_id},
+                )
+
+        p_fail = _run_alembic(db_url, "downgrade", "0001_initial_schema")
+        assert p_fail.returncode != 0
+        output = p_fail.stdout + p_fail.stderr
+        assert "uq_review_assign_thesis_expert_round" in output or "重复" in output
+        # 降级预检失败同样不得留下半成品 schema（MySQL 非事务 DDL 安全）
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0002_foundation_amendment"
+        assert "email_enc" in _sqlite_columns(engine, "sys_users")
+        assert "rubric_id" in _sqlite_columns(engine, "review_assignments")
+        assert {"notifications", "access_logs", "sampling_batch_items"}.issubset(_sqlite_tables(engine))
+        assert _has_index(_sqlite_indexes(engine, "review_assignments"), False, ("thesis_id", "expert_user_id", "round_no"))
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM review_assignments WHERE id = (SELECT MAX(id) FROM review_assignments)"))
+        p_down = _run_alembic(db_url, "downgrade", "0001_initial_schema")
+        assert p_down.returncode == 0, p_down.stderr
+        assert _has_index(_sqlite_indexes(engine, "review_assignments"), True, ("thesis_id", "expert_user_id", "round_no"))
+        assert "ix_review_assignments_thesis_expert_round" not in _sqlite_indexes(engine, "review_assignments")
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001_initial_schema"
+    finally:
+        engine.dispose()
+
+
 # ---------------- 4.2.2 14 态状态机与强制审计 ----------------
 
 
