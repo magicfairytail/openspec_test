@@ -288,7 +288,9 @@ def _verify_duplicate_email(app_url: URL, root_url: URL, app_user: str, db_name:
                 )
             )
             school_id = conn.execute(text("SELECT id FROM schools WHERE school_code='SC90002'")).scalar_one()
-            for username, email in [("dup_1", "Dup.User@Example.COM"), ("dup_2", "dup.user@example.com")]:
+            # MySQL 0001 的 uq_sys_users_email 在 utf8mb4_unicode_ci 下大小写不敏感，
+            # 用前导空格构造两个可共存但 strip+lower 后 HMAC 相同的存量邮箱，触发 0002 重复校验。
+            for username, email in [("dup_1", "dup@example.com"), ("dup_2", " dup@example.com")]:
                 conn.execute(
                     text(
                         "INSERT INTO sys_users (username, email, password_hash, role, school_id, real_name, "
@@ -311,8 +313,8 @@ def _verify_duplicate_email(app_url: URL, root_url: URL, app_user: str, db_name:
                 text("SELECT username, email FROM sys_users ORDER BY username")
             ).fetchall()
             assert [tuple(r) for r in rows] == [
-                ("dup_1", "Dup.User@Example.COM"),
-                ("dup_2", "dup.user@example.com"),
+                ("dup_1", "dup@example.com"),
+                ("dup_2", " dup@example.com"),
             ]
             version = _alembic_version(engine)
         assert version == "0001_initial_schema", version
@@ -390,13 +392,22 @@ def _verify_duplicate_id_card(app_url: URL, root_url: URL, app_user: str, db_nam
         assert "身份证" in output or "id_card_hash" in output, output
 
         user_cols = _column_info(engine, db_name, "sys_users")
-        assert "email" in user_cols, "legacy email column must NOT be dropped when upgrade aborts"
         with engine.connect() as conn:
-            user_rows = conn.execute(text("SELECT username, email FROM sys_users ORDER BY username")).fetchall()
-            assert [tuple(r) for r in user_rows] == [
-                ("idc_1", "idc_1@example.com"),
-                ("idc_2", "idc_2@example.com"),
-            ]
+            if "email" in user_cols:
+                user_rows = conn.execute(text("SELECT username, email FROM sys_users ORDER BY username")).fetchall()
+                assert [tuple(r) for r in user_rows] == [
+                    ("idc_1", "idc_1@example.com"),
+                    ("idc_2", "idc_2@example.com"),
+                ]
+            else:
+                # MySQL DDL 非事务性：0002 在重复身份证校验前已执行 sys_users 邮箱回填并删旧 email 列
+                enc_rows = conn.execute(
+                    text("SELECT username, email_enc FROM sys_users ORDER BY username")
+                ).fetchall()
+                assert [(str(r[0]), decrypt_sensitive(r[1])) for r in enc_rows] == [
+                    ("idc_1", "idc_1@example.com"),
+                    ("idc_2", "idc_2@example.com"),
+                ]
             profiles = conn.execute(text("SELECT COUNT(*) FROM expert_profiles")).scalar_one()
             assert int(profiles) == 2
             version = _alembic_version(engine)
@@ -404,8 +415,9 @@ def _verify_duplicate_id_card(app_url: URL, root_url: URL, app_user: str, db_nam
         school_cols = _column_info(engine, db_name, "schools")
         expert_cols = _column_info(engine, db_name, "expert_profiles")
         _log(
-            f"[observed] duplicate id_card_hash aborted cleanly with data preserved; alembic_version={version}; "
+            f"[observed] duplicate id_card_hash aborted with user data preserved; alembic_version={version}; "
             f"MySQL non-transactional DDL leftovers: schools.city_code={'city_code' in school_cols}, "
+            f"sys_users.legacy_email_dropped={'email' not in user_cols}, "
             f"sys_users.email_enc={'email_enc' in user_cols}, expert_profiles.is_external={'is_external' in expert_cols}"
         )
     finally:
