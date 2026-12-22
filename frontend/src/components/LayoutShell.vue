@@ -5,6 +5,7 @@ import { SwitchButton } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { USER_ROLE_LABELS, type UserRole } from '@/types/enums'
 import { allDomainRoutes } from '@/router/modules'
+import NotificationBell from '@/components/NotificationBell.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -74,6 +75,7 @@ async function handleLogout() {
     <header class="shell-header">
       <div class="shell-brand">{{ systemTitle }}</div>
       <div class="shell-actions">
+        <NotificationBell />
         <span v-if="identitySummary" class="shell-user">{{ identitySummary }}</span>
         <el-button link class="logout-btn" @click="handleLogout">
           <span>退出登录</span>

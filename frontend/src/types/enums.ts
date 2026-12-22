@@ -13,6 +13,7 @@ export enum ThesisStatus {
   PENDING_SCHOOL = 'PENDING_SCHOOL',
   RETURNED = 'RETURNED',
   SUBMITTED = 'SUBMITTED',
+  NOT_SAMPLED = 'NOT_SAMPLED',
   SAMPLED = 'SAMPLED',
   REVIEWING = 'REVIEWING',
   REVIEWED_PENDING = 'REVIEWED_PENDING',
@@ -21,6 +22,7 @@ export enum ThesisStatus {
   RECHECK_APPLIED = 'RECHECK_APPLIED',
   RECTIFYING = 'RECTIFYING',
   RECTIFIED = 'RECTIFIED',
+  RECTIFIED_CLOSED = 'RECTIFIED_CLOSED',
 }
 
 export enum ReviewType {
@@ -40,7 +42,11 @@ export enum ReviewGrade {
   D = 'D',
 }
 
-export type OnboardingType = 'school_profile' | 'expert_profile_and_password' | null
+export type OnboardingType =
+  | 'change_password'
+  | 'school_profile'
+  | 'expert_onboarding'
+  | null
 
 export interface UserContext {
   id: number
@@ -52,8 +58,9 @@ export interface UserContext {
   college_id: number | null
   college_name: string | null
   phone_masked: string | null
-  email: string | null
+  email_masked: string | null
   is_first_login: boolean
+  must_change_password: boolean
   onboarding_required_type: OnboardingType
 }
 
