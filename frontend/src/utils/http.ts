@@ -2,6 +2,13 @@ import axios, { AxiosError, type AxiosInstance, type AxiosRequestConfig } from '
 import { ElMessage } from 'element-plus'
 import type { ApiResponse } from '@/types/enums'
 
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    /** 为 true 时，非 401 错误不弹出全局错误提示，由调用方静默降级处理 */
+    silentError?: boolean
+  }
+}
+
 export class ApiRequestError extends Error {
   code: number
   httpStatus: number
@@ -54,7 +61,9 @@ rawClient.interceptors.response.use(
     }
     if (payload && typeof payload === 'object' && 'code' in payload && payload.code !== 0) {
       const msg = payload.message || '请求处理失败'
-      ElMessage.error(msg)
+      if (!response.config.silentError) {
+        ElMessage.error(msg)
+      }
       return Promise.reject(new ApiRequestError(msg, payload.code, response.status, payload.data))
     }
     return response
@@ -74,7 +83,7 @@ rawClient.interceptors.response.use(
           unauthorizedNotifying = false
         }, 1200)
       }
-    } else {
+    } else if (!error.config?.silentError) {
       ElMessage.error(message)
     }
 
