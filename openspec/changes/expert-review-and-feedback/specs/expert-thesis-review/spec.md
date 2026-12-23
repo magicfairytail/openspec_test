@@ -15,7 +15,7 @@
 - **THEN** 列表/详情无任何高校/学院/学生/导师信息且时间/分数/等级为 `null`；打包 ZIP 仅含去元数据主文档与盲审附件（**不含 `plagiarism_report`**）且条目名已匿名；访问任务 B 返回 `40300`
 
 ### Requirement: 专家草稿恢复、事前匿名检查、否决互斥校验与达标人数精确舍入汇总
-系统 SHALL 支持 `save-draft` 暂存恢复；正式提交 MUST 二次校验同校回避、写 `thesis_file_id`、必填评语（≥20字）并**执行事前匿名检查（拦截 `comment`/`veto_reason` 含专家本人实名或机构返回 `42200`）**：触发否决必填 `veto_reason` 且 `item_scores` 允许空 `[]` 直记 `0.00`/`D`；未否决强制全分项无漏填/负分/重复/跨模板项；达标全员交卷先 Decimal `ROUND_HALF_UP` 舍入 2 位小数再判定。
+系统 SHALL 支持 `save-draft` 暂存恢复；正式提交 MUST 二次校验同校回避、写 `thesis_file_id`、必填评语（≥20字）并**执行事前匿名检查（拦截 `comment`/`veto_reason` 含专家本人实名或机构返回 `42200`）**：触发否决必填 `veto_reason` 且 `item_scores` 允许空 `[]` 直记 `0.00`/`D`；未否决强制全分项无漏填/负分/重复/跨模板项；达标全员交卷先 Decimal `ROUND_HALF_UP` 舍入 2 位小数再判定。提交事务 MUST 对对应 `theses` 行加排他锁，并在获锁后重新统计当前轮 `submitted` 数量、否决票与有效目标人数；达到目标时必须在同一事务内完成论文汇总字段（`avg_score`、`final_grade`、状态 `REVIEWED_PENDING`）与组长通知，不得因并发提交丢失汇总或在阈值边缘重复结算。
 
 #### Scenario: 专家暂存评议草稿后恢复且正式提交拦截不足20字或含本人署名的评语
 - **GIVEN** 专家 1 打开任务 A，填入了部分二级指标分数与草稿评语
@@ -41,3 +41,8 @@
 - **GIVEN** 论文 A 目标 2 人但专家 2 已被系统自动撤单（`cancelled`），仅剩专家 1 提交；论文 B 目标 2 人且专家 1 否决、专家 2 提交 `86.00` 分
 - **WHEN** 两篇论文分别完成各自专家提交
 - **THEN** 论文 A 因 `已提交 1 < 目标 2` MUST 保持 `REVIEWING` 等待组长补派（不提前进入 `REVIEWED_PENDING`）；论文 B 达标汇总强制写入 `avg_score = 0.00, final_grade = "D"` 并推进至 `REVIEWED_PENDING` 通知组长
+
+#### Scenario: 两位专家并发提交达到目标人数后必须只结算一次并推进状态
+- **GIVEN** 论文目标人数为 2 人，专家 1 与专家 2 均已打开工作台且尚未提交
+- **WHEN** 两位专家在同一时刻分别提交合规评分，两个事务均进入最终提交阶段
+- **THEN** 提交事务通过 `theses` 行锁串行化；后获得锁的事务必须看到前一事务已提交的记录并重新汇总。最终两条任务均为 `submitted`，论文 MUST 变为 `REVIEWED_PENDING`，`avg_score`、`final_grade` 与两票的权威计算结果一致且非空，组长完成通知只发送一次；任何一次原子提交成功后都不得停留在 `REVIEWING` 或保留空汇总
