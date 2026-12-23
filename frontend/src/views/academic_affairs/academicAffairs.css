@@ -1,0 +1,144 @@
+/* 教务处端：与全省蓝白政务风格一致的页面骨架。 */
+.aa-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sc-space-lg);
+  min-width: 0;
+  color: var(--sc-text-primary);
+}
+.aa-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sc-space-md);
+  padding: var(--sc-space-xl);
+  border: 1px solid var(--sc-border);
+  border-radius: var(--sc-radius-xl);
+  background: linear-gradient(120deg, var(--sc-primary-soft) 0%, var(--sc-bg-card) 62%);
+  box-shadow: var(--sc-shadow-card);
+}
+.aa-heading h1 {
+  margin: 4px 0 8px;
+  font-size: 24px;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.aa-heading p {
+  margin: 0;
+  color: var(--sc-text-secondary);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.aa-eyebrow {
+  color: var(--sc-primary) !important;
+  font-size: 11px !important;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+.aa-tabs > .el-tabs__header { margin-bottom: 0; }
+.aa-tabs > .el-tabs__content { padding-top: var(--sc-space-md); }
+.aa-card {
+  border-color: var(--sc-border);
+  border-radius: var(--sc-radius-xl);
+  box-shadow: var(--sc-shadow-card);
+}
+.aa-card > .el-card__body { padding: var(--sc-space-lg); }
+.aa-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sc-space-xs);
+  margin-bottom: var(--sc-space-md);
+  flex-wrap: wrap;
+}
+.aa-toolbar-wrap { align-items: flex-start; }
+.aa-toolbar > .el-button { margin-left: 0; }
+.aa-spacer { flex: 1 1 auto; }
+.aa-toolbar-wrap .aa-spacer { min-width: 0; }
+.aa-alert { margin: var(--sc-space-sm) 0; }
+.aa-pagination { justify-content: flex-end; margin-top: var(--sc-space-lg); }
+.aa-sub {
+  display: block;
+  margin-top: 4px;
+  color: var(--sc-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.aa-danger { color: var(--sc-danger); }
+.aa-secret {
+  display: inline-block;
+  padding: 4px 8px;
+  border: 1px solid var(--sc-primary-border);
+  border-radius: var(--sc-radius-sm);
+  background: var(--sc-primary-soft);
+  color: var(--sc-primary-active);
+  font-size: 15px;
+  word-break: break-all;
+  user-select: all;
+}
+.aa-title-link { white-space: normal; text-align: left; height: auto; line-height: 1.5; padding: 0; }
+.aa-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--sc-space-lg);
+}
+.aa-span-2 { grid-column: 1 / -1; }
+.aa-actions { display: flex; justify-content: flex-end; gap: var(--sc-space-sm); }
+.aa-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--sc-space-sm);
+  margin-bottom: var(--sc-space-md);
+}
+.aa-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--sc-border);
+  border-radius: var(--sc-radius-lg);
+  background: var(--sc-bg-card);
+  box-shadow: var(--sc-shadow-card);
+}
+.aa-stat span { color: var(--sc-text-secondary); font-size: 12px; }
+.aa-stat strong { color: var(--sc-primary-active); font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.aa-drawer-body { min-height: 180px; padding: 0 4px; }
+.aa-drawer-body h3 { margin: 24px 0 10px; font-size: 16px; font-weight: 700; }
+.aa-feedback-card { background: var(--sc-primary-soft); border-color: var(--sc-primary-border); }
+.aa-feedback-comment { margin: 0 0 8px; line-height: 1.8; white-space: pre-wrap; }
+.aa-opinion {
+  padding: var(--sc-space-sm) var(--sc-space-md);
+  margin-bottom: var(--sc-space-xs);
+  border: 1px solid var(--sc-border);
+  border-radius: var(--sc-radius-md);
+  line-height: 1.7;
+}
+.aa-opinion p { margin: 0 0 4px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.aa-opinion .aa-sub { display: inline-block; margin-left: var(--sc-space-sm); }
+.aa-history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  margin-bottom: var(--sc-space-xs);
+  border-left: 3px solid var(--sc-primary-border);
+  background: var(--sc-bg-stripe);
+  border-radius: var(--sc-radius-sm);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.aa-history-item .aa-sub { display: inline; margin-top: 0; }
+@media (max-width: 1100px) {
+  .aa-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .aa-page { gap: var(--sc-space-md); }
+  .aa-heading { padding: var(--sc-space-md); }
+  .aa-heading h1 { font-size: 20px; }
+  .aa-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .aa-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .aa-span-2 { grid-column: auto; }
+  .aa-card > .el-card__body { padding: var(--sc-space-sm); }
+  .aa-pagination { justify-content: flex-start; overflow-x: auto; }
+}
