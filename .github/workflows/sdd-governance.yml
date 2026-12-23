@@ -63,6 +63,9 @@ jobs:
       - name: Run SDD guard tests
         run: pytest scripts/test_sdd_guard.py -v
 
+      - name: Run CI MySQL target guard unit tests
+        run: pytest scripts/test_ci_mysql_check.py -v
+
       - name: Run backend pytest suite
         working-directory: backend
         run: pytest -v
@@ -75,7 +78,8 @@ jobs:
         image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root_ci_password
-          MYSQL_DATABASE: thesis_spotcheck
+          # 仅创建 CI 临时库名，服务初始化阶段绝不创建/触碰业务库 thesis_spotcheck。
+          MYSQL_DATABASE: thesis_spotcheck_ci
           MYSQL_USER: thesis_app
           MYSQL_PASSWORD: thesis_ci_password
         ports:
@@ -110,7 +114,10 @@ jobs:
         working-directory: backend
         env:
           TEST_DATABASE_URL: mysql+pymysql://thesis_app:thesis_ci_password@127.0.0.1:3306/thesis_spotcheck_test?charset=utf8mb4
-        run: pytest -v -o addopts=""
+        run: |
+          # fail-closed：pytest 执行前校验 TEST_DATABASE_URL 仅指向 loopback 上的 CI 测试库
+          python ../scripts/ci_mysql_check.py --check-test-database-url
+          pytest -v -o addopts=""
 
   frontend-build:
     name: 前端类型检查与构建 (vue-tsc + vite build)
