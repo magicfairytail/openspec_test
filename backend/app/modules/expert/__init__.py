@@ -1,5 +1,5 @@
 """专家与专家组组长评审模块（Track 4 专家评审全栈线独占）。"""
 
-from fastapi import APIRouter
+from app.modules.expert.router import router
 
-router = APIRouter(prefix="/expert", tags=["expert"])
+__all__ = ["router"]
