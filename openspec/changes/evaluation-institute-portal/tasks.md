@@ -22,5 +22,5 @@
 ## 3. 契约测试与 SDD 验收收口
 
 - [x] 3.1 `[Contract/Test]` 编写 `backend/tests/test_institute.py`：覆盖校内专家缺 `school_id` 拒绝、72h 临时密码生成与补发、变更专家 `school_id` 自动撤回在途冲突任务并保留目标人数待补派、强制下线秒级吊销且禁对自己操作（40000）、标准 JSON 对象 `grade_thresholds_json` 与 `pass_score=7` 特殊模板配置、7 篇抽 20% 按 `ceil` 精准抽 2 篇、正常结批与未达终态拒结批（40901）、未派发批次作废、复审驳回不退还额度、大屏 `access_logs` PV/UV 与越权 403 测试
-- [ ] 3.2 `[Contract/Test]` 执行 `cd backend && pytest -v` 与 `cd frontend && npm run build` 全部零错误通过
+- [x] 3.2 `[Contract/Test]` 执行 `cd backend && pytest -v` 与 `cd frontend && npm run build` 全部零错误通过
 - [x] 3.3 `[Contract/Test]` 执行 `openspec validate "evaluation-institute-portal" --strict` 通过且无跨轨道文件越界改动
