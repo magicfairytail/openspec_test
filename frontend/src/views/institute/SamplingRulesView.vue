@@ -162,7 +162,7 @@ async function generateBatch(): Promise<void> {
   try {
     const result = await instituteApi.generateSamplingBatch({
       graduation_year: Number(graduationYear.value),
-      rule_id: rule.value?.id,
+      rule_id: rule.value && rule.value.id > 0 ? rule.value.id : undefined,
     })
     generateResult.value = result
     ElMessage.success(`已生成批次 ${result.batch_code}：抽中 ${result.sampled_count} 篇 / 未抽中 ${result.not_sampled_count} 篇`)

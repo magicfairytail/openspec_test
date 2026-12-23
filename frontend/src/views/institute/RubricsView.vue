@@ -28,7 +28,6 @@ interface RubricFormState {
   C: number
   D: number
   is_default: boolean
-  status: number
   items: RubricItem[]
 }
 
@@ -63,7 +62,6 @@ function createDefaultForm(): RubricFormState {
     C: preset.thresholds.C,
     D: preset.thresholds.D,
     is_default: false,
-    status: 1,
     items: [
       {
         level1_name: '',
@@ -171,6 +169,10 @@ function openCreate(): void {
 }
 
 function openEdit(row: RubricDetail): void {
+  if (row.status !== 1) {
+    ElMessage.warning('历史版本只读，请基于当前生效版本修改')
+    return
+  }
   const parsed = parseThresholds(row.grade_thresholds_json)
   Object.assign(form, {
     id: row.id,
@@ -184,7 +186,6 @@ function openEdit(row: RubricDetail): void {
     C: parsed?.C ?? 0,
     D: parsed?.D ?? 0,
     is_default: Boolean(row.is_default),
-    status: row.status,
     items: (row.items ?? []).map((item, index) => ({
       level1_name: item.level1_name ?? '',
       level1_weight: Number(item.level1_weight),
@@ -227,7 +228,6 @@ function buildPayload(): RubricSavePayload {
       D: Number(form.D),
     },
     is_default: form.is_default,
-    status: form.status,
     items: form.items.map((item, index) => ({
       level1_name: item.level1_name.trim(),
       level1_weight: Number(item.level1_weight),
@@ -371,20 +371,30 @@ onMounted(() => {
           <el-table-column label="指标项" width="90">
             <template #default="{ row }">{{ row.items?.length ?? 0 }} 项</template>
           </el-table-column>
-          <el-table-column label="默认/状态" width="150">
+          <el-table-column label="默认/状态" width="180">
             <template #default="{ row }">
               <el-tag v-if="row.is_default" type="primary" effect="light" round class="mr-tag">默认</el-tag>
               <el-tag :type="row.status === 1 ? 'success' : 'info'" effect="light" round>
-                {{ row.status === 1 ? '启用' : '停用' }}
+                {{ row.status === 1 ? '启用' : '历史停用（只读）' }}
               </el-tag>
             </template>
           </el-table-column>
           <el-table-column label="更新时间" min-width="150">
             <template #default="{ row }">{{ formatDateTime(row.updated_at || row.created_at) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="110" fixed="right">
+          <el-table-column label="操作" width="120" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" @click="openEdit(row)">配置 / 编辑</el-button>
+              <el-tooltip
+                :disabled="row.status === 1"
+                content="历史版本只读，请基于当前生效版本修改"
+                placement="top"
+              >
+                <span>
+                  <el-button link type="primary" :disabled="row.status !== 1" @click="openEdit(row)">
+                    {{ row.status === 1 ? '配置 / 编辑' : '历史只读' }}
+                  </el-button>
+                </span>
+              </el-tooltip>
             </template>
           </el-table-column>
         </el-table>
@@ -417,7 +427,7 @@ onMounted(() => {
         :closable="false"
         show-icon
         class="dialog-alert"
-        title="已被历史评审任务引用的模板保存修改时，将自动克隆为 version + 1 新版本并停用旧版本，保留旧版本只读证据"
+        title="已被历史评审任务引用的模板保存修改时，将自动克隆为 version + 1 新版本（新版本默认生效；未修改“默认模板”时继承旧版默认设置）并停用旧版本，保留旧版本只读证据"
       />
       <el-alert v-if="formError" type="error" :closable="false" show-icon :title="formError" class="dialog-alert" />
 
@@ -434,12 +444,6 @@ onMounted(() => {
           </el-form-item>
           <el-form-item label="默认模板">
             <el-switch v-model="form.is_default" />
-          </el-form-item>
-          <el-form-item v-if="isEdit" label="模板状态">
-            <el-radio-group v-model="form.status">
-              <el-radio :value="1">启用</el-radio>
-              <el-radio :value="0">停用</el-radio>
-            </el-radio-group>
           </el-form-item>
         </div>
 
