@@ -272,11 +272,23 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column("due_at", sa.DateTime(), nullable=True))
         batch_op.add_column(sa.Column("revoked_at", sa.DateTime(), nullable=True))
         batch_op.add_column(sa.Column("revoked_reason", sa.String(255), nullable=True))
+        batch_op.create_foreign_key(
+            "fk_review_assignments_rubric_id_review_rubrics",
+            "review_rubrics",
+            ["rubric_id"],
+            ["id"],
+        )
         batch_op.drop_constraint("uq_review_assign_thesis_expert_round", type_="unique")
 
     # ---------- 10. review_records / review_item_scores 扩展 ----------
     with _batch("review_records") as batch_op:
         batch_op.add_column(sa.Column("thesis_file_id", FK_BIGINT, nullable=True))
+        batch_op.create_foreign_key(
+            "fk_review_records_thesis_file_id_thesis_files",
+            "thesis_files",
+            ["thesis_file_id"],
+            ["id"],
+        )
     with _batch("review_item_scores") as batch_op:
         batch_op.add_column(
             sa.Column("max_score_snapshot", sa.Numeric(5, 2), nullable=False, server_default="0.00")
@@ -301,6 +313,12 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column("closed_by", FK_BIGINT, nullable=True))
         batch_op.add_column(sa.Column("closed_at", sa.DateTime(), nullable=True))
         batch_op.add_column(sa.Column("verify_comment", sa.Text(), nullable=True))
+        batch_op.create_foreign_key(
+            "fk_rectification_records_closed_by_sys_users",
+            "sys_users",
+            ["closed_by"],
+            ["id"],
+        )
 
     # ---------- 13. audit_logs 独立时间索引 ----------
     op.create_index("ix_audit_logs_created_at", "audit_logs", ["created_at"])
@@ -412,6 +430,7 @@ def downgrade() -> None:
     op.drop_index("ix_schools_city_code", table_name="schools")
 
     with _batch("rectification_records") as batch_op:
+        batch_op.drop_constraint("fk_rectification_records_closed_by_sys_users", type_="foreignkey")
         batch_op.drop_column("verify_comment")
         batch_op.drop_column("closed_at")
         batch_op.drop_column("closed_by")
@@ -426,12 +445,14 @@ def downgrade() -> None:
         batch_op.drop_column("max_score_snapshot")
 
     with _batch("review_records") as batch_op:
+        batch_op.drop_constraint("fk_review_records_thesis_file_id_thesis_files", type_="foreignkey")
         batch_op.drop_column("thesis_file_id")
 
     with _batch("review_assignments") as batch_op:
         batch_op.drop_column("revoked_reason")
         batch_op.drop_column("revoked_at")
         batch_op.drop_column("due_at")
+        batch_op.drop_constraint("fk_review_assignments_rubric_id_review_rubrics", type_="foreignkey")
         batch_op.drop_column("rubric_id")
         batch_op.create_unique_constraint(
             "uq_review_assign_thesis_expert_round", ["thesis_id", "expert_user_id", "round_no"]
