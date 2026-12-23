@@ -1191,6 +1191,142 @@ def test_snapshot_json_anomalies_log_warning_and_return_safe_detail(
         and f"feedback_id={invalid_structure.id}" in message
         for message in messages
     )
+    assert not any(
+        raw in message
+        for raw in ("{broken-json", '{"unexpected": true}')
+        for message in messages
+    )
+
+
+def test_snapshot_non_object_entries_are_skipped_with_warning(
+    client: TestClient,
+    db_session: Session,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    auth = _seed(client, db_session)
+    headers = auth["college"]
+    thesis_id = _create_thesis(client, headers)["id"]
+    leader = _fresh_thesis_by_username(db_session, "leader_01")
+
+    feedback = SchoolFeedback(
+        thesis_id=thesis_id,
+        leader_user_id=leader.id,
+        round_no=1,
+        summary_comment="含非对象条目的快照",
+        avg_score_snapshot=Decimal("80.00"),
+        grade_snapshot="B",
+        status_snapshot="PASSED",
+        expert_opinions_snapshot_json=json.dumps(
+            [
+                {
+                    "expert_alias": "专家1",
+                    "total_score": 82.5,
+                    "grade": "B",
+                    "grade_label": "良好",
+                    "is_passed": True,
+                    "veto_triggered": False,
+                    "veto_reason": None,
+                    "comment": "结构完整",
+                },
+                "非对象条目原文标记",
+                42,
+            ],
+            ensure_ascii=False,
+        ),
+        pushed_at=datetime(2026, 3, 3, 9, 0),
+    )
+    db_session.add(feedback)
+    db_session.commit()
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="app.modules.college.service"):
+        detail = client.get(f"/api/v1/college/results/{thesis_id}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    opinions = detail.json()["data"]["latest_feedback"]["expert_opinions"]
+    assert [item["expert_alias"] for item in opinions] == ["专家1"]
+    assert opinions[0]["total_score"] == 82.5
+
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "app.modules.college.service"
+    ]
+    assert any(
+        "invalid expert opinion entry" in message
+        and f"feedback_id={feedback.id}" in message
+        and "index=2" in message
+        and "item_type=str" in message
+        for message in messages
+    )
+    assert any(
+        "invalid expert opinion entry" in message
+        and f"feedback_id={feedback.id}" in message
+        and "index=3" in message
+        and "item_type=int" in message
+        for message in messages
+    )
+    assert all("非对象条目原文标记" not in message for message in messages)
+
+
+def test_snapshot_invalid_field_types_are_skipped_with_warning(
+    client: TestClient,
+    db_session: Session,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    auth = _seed(client, db_session)
+    headers = auth["college"]
+    thesis_id = _create_thesis(client, headers)["id"]
+    leader = _fresh_thesis_by_username(db_session, "leader_01")
+
+    feedback = SchoolFeedback(
+        thesis_id=thesis_id,
+        leader_user_id=leader.id,
+        round_no=1,
+        summary_comment="含字段类型非法条目的快照",
+        avg_score_snapshot=Decimal("78.00"),
+        grade_snapshot="C",
+        status_snapshot="PASSED",
+        expert_opinions_snapshot_json=json.dumps(
+            [
+                {
+                    "expert_alias": "专家1",
+                    "total_score": "非法分值原文标记",
+                    "comment": "类型非法",
+                },
+                {
+                    "expert_alias": "专家2",
+                    "total_score": 78.0,
+                    "comment": "结构完整",
+                },
+            ],
+            ensure_ascii=False,
+        ),
+        pushed_at=datetime(2026, 3, 4, 9, 0),
+    )
+    db_session.add(feedback)
+    db_session.commit()
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="app.modules.college.service"):
+        detail = client.get(f"/api/v1/college/results/{thesis_id}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    opinions = detail.json()["data"]["latest_feedback"]["expert_opinions"]
+    assert [item["expert_alias"] for item in opinions] == ["专家2"]
+    assert opinions[0]["total_score"] == 78.0
+
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "app.modules.college.service"
+    ]
+    assert any(
+        "invalid expert opinion fields" in message
+        and f"feedback_id={feedback.id}" in message
+        and "index=1" in message
+        and "error_count=1" in message
+        for message in messages
+    )
+    assert all("非法分值原文标记" not in message for message in messages)
 
 
 def test_export_pdf_requires_feedback_and_excludes_expert_identity(
