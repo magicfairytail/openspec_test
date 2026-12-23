@@ -132,8 +132,7 @@ export function formatNumber(value: unknown, digits = 0): string {
 export function formatPercent(value: unknown, digits = 1): string {
   const num = Number(value)
   if (!Number.isFinite(num)) return '0%'
-  const scaled = num > 0 && num <= 1 ? num * 100 : num
-  return `${scaled.toFixed(digits)}%`
+  return `${num.toFixed(digits)}%`
 }
 
 /** 校验模板阈值配置：max_score >= A > B > C == pass_score > D == 0 */

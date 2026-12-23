@@ -76,8 +76,7 @@ function formatKpiValue(key: string, raw: unknown, kind?: KpiDefinition['kind'])
   const n = Number(raw)
   if (!Number.isFinite(n)) return String(raw)
   if (kind === 'rate' || /rate|ratio|percent/i.test(key)) {
-    const scaled = n > 0 && n <= 1 ? n * 100 : n
-    return `${scaled.toFixed(1)}%`
+    return `${n.toFixed(1)}%`
   }
   if (kind === 'score') return n.toFixed(2)
   return formatNumber(n)
@@ -177,49 +176,114 @@ const trendChartOption = computed<Record<string, unknown>>(() => {
     const label = pickValue(record, ['month', 'period', 'label', 'date', 'ym', 'year_month'])
     return label !== undefined ? String(label) : `第 ${index + 1} 期`
   })
+  const axisTextColor = SC_SCREEN_BASE_OPTION.textStyle.color
+  const axisLineColor = SC_SCREEN_BASE_OPTION.tooltip.borderColor
   const hasPvUv = records.some((record) => 'pv' in record || 'uv' in record)
-  const series = hasPvUv
-    ? [
-        {
-          name: 'PV',
-          type: 'bar',
-          barMaxWidth: 28,
-          data: records.map((record) => toNumber(pickValue(record, ['pv', 'page_views', 'count', 'value']))),
-        },
-        {
-          name: 'UV',
-          type: 'line',
-          smooth: true,
-          data: records.map((record) => toNumber(pickValue(record, ['uv', 'unique_visitors', 'dau']))),
-        },
-      ]
-    : [
-        {
-          name: '趋势',
-          type: 'line',
-          smooth: true,
-          symbolSize: 6,
-          data: records.map((record) =>
-            toNumber(pickValue(record, ['count', 'value', 'total', 'theses', 'sampled_count', 'sampled', 'num'])),
-          ),
-        },
-      ]
+  const hasBusiness = records.some(
+    (record) =>
+      'theses' in record ||
+      'submitted_count' in record ||
+      'sampled_count' in record ||
+      'reviewed_count' in record,
+  )
+  const series: Array<Record<string, unknown>> = []
+
+  if (hasBusiness) {
+    series.push(
+      {
+        name: '提交论文',
+        type: 'bar',
+        yAxisIndex: 0,
+        barMaxWidth: 16,
+        data: records.map((record) => toNumber(pickValue(record, ['theses', 'submitted_count']))),
+      },
+      {
+        name: '抽中论文',
+        type: 'bar',
+        yAxisIndex: 0,
+        barMaxWidth: 16,
+        data: records.map((record) => toNumber(record.sampled_count)),
+      },
+      {
+        name: '已评审论文',
+        type: 'line',
+        yAxisIndex: 0,
+        smooth: true,
+        symbolSize: 6,
+        data: records.map((record) => toNumber(record.reviewed_count)),
+      },
+    )
+  }
+
+  if (hasPvUv) {
+    const pvAxisIndex = hasBusiness ? 1 : 0
+    series.push(
+      {
+        name: 'PV',
+        type: 'line',
+        yAxisIndex: pvAxisIndex,
+        smooth: true,
+        symbolSize: 6,
+        data: records.map((record) => toNumber(pickValue(record, ['pv', 'page_views', 'count', 'value']))),
+      },
+      {
+        name: 'UV',
+        type: 'line',
+        yAxisIndex: pvAxisIndex,
+        smooth: true,
+        symbolSize: 6,
+        data: records.map((record) => toNumber(pickValue(record, ['uv', 'unique_visitors', 'dau']))),
+      },
+    )
+  }
+
+  if (!series.length) {
+    series.push({
+      name: '趋势',
+      type: 'line',
+      yAxisIndex: 0,
+      smooth: true,
+      symbolSize: 6,
+      data: records.map((record) =>
+        toNumber(pickValue(record, ['count', 'value', 'total', 'theses', 'sampled_count', 'reviewed_count', 'num'])),
+      ),
+    })
+  }
+
+  const businessAxis = {
+    type: 'value',
+    name: '抽检业务',
+    nameTextStyle: { color: axisTextColor },
+    splitLine: { lineStyle: { color: axisLineColor } },
+    axisLabel: { color: axisTextColor },
+  }
+  const trafficAxis = {
+    type: 'value',
+    name: 'PV / UV',
+    nameTextStyle: { color: axisTextColor },
+    splitLine: { show: false },
+    axisLabel: { color: axisTextColor },
+  }
+  const yAxis = hasBusiness && hasPvUv ? [businessAxis, trafficAxis] : businessAxis
+  const hasBarSeries = series.some((item) => item.type === 'bar')
+
   return {
     ...SC_SCREEN_BASE_OPTION,
     color: [...SC_SCREEN_CHART_COLORS],
-    legend: { top: 0, right: 8, textStyle: { color: SC_SCREEN_BASE_OPTION.textStyle.color } },
+    grid: { ...SC_SCREEN_BASE_OPTION.grid, top: 56 },
+    legend: {
+      top: 4,
+      type: 'scroll',
+      textStyle: { color: axisTextColor },
+    },
     xAxis: {
       type: 'category',
-      boundaryGap: hasPvUv,
+      boundaryGap: hasBarSeries,
       data: labels,
-      axisLine: { lineStyle: { color: SC_SCREEN_BASE_OPTION.tooltip.borderColor } },
-      axisLabel: { color: SC_SCREEN_BASE_OPTION.textStyle.color },
+      axisLine: { lineStyle: { color: axisLineColor } },
+      axisLabel: { color: axisTextColor },
     },
-    yAxis: {
-      type: 'value',
-      splitLine: { lineStyle: { color: SC_SCREEN_BASE_OPTION.tooltip.borderColor } },
-      axisLabel: { color: SC_SCREEN_BASE_OPTION.textStyle.color },
-    },
+    yAxis,
     series,
   }
 })
@@ -515,7 +579,7 @@ onBeforeUnmount(() => {
           <div class="panel-title">
             <span class="panel-bar" aria-hidden="true" />
             <h3>月度趋势</h3>
-            <span class="panel-subtitle">访问量与抽检业务月度变化</span>
+            <span class="panel-subtitle">抽检业务（提交 / 抽中 / 已评审）与访问量（PV / UV）月度变化</span>
           </div>
           <div v-if="monthlyTrend.length" ref="trendEl" class="chart-container chart-container--wide" />
           <div v-else class="chart-empty">暂无月度趋势数据</div>

@@ -319,6 +319,10 @@ async function submitForm(): Promise<void> {
 }
 
 async function resetPassword(row: AccountItem): Promise<void> {
+  if (isSelf(row)) {
+    ElMessage.warning('不能对当前登录的本人账号重置临时密码')
+    return
+  }
   try {
     await ElMessageBox.confirm(
       `确认重置账号「${row.username}」的临时密码？重置后原密码立即失效、旧令牌被踢下线，新临时密码 72 小时内有效。`,
@@ -467,9 +471,19 @@ onMounted(() => {
             <template #default="{ row }">
               <div class="row-actions">
                 <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-                <el-button link type="primary" :loading="resettingId === row.id" @click="resetPassword(row)">
-                  重置临时密码
-                </el-button>
+                <el-tooltip :disabled="!isSelf(row)" content="不能对本人账号重置临时密码" placement="top">
+                  <span>
+                    <el-button
+                      link
+                      type="primary"
+                      :disabled="isSelf(row)"
+                      :loading="resettingId === row.id"
+                      @click="resetPassword(row)"
+                    >
+                      重置临时密码
+                    </el-button>
+                  </span>
+                </el-tooltip>
                 <el-tooltip :disabled="!isSelf(row)" content="不能对本人账号执行强制下线" placement="top">
                   <span>
                     <el-button
