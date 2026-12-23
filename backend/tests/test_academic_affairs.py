@@ -10,10 +10,6 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session, sessionmaker
-
 from app.core.deps import build_current_user
 from app.core.enums import (
     RecheckStatus,
@@ -48,6 +44,9 @@ from app.modules.academic_affairs.schemas import (
     RectifyRequest,
     VerifyRequest,
 )
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
 
 PREFIX = "/api/v1/academic-affairs"
 
@@ -127,6 +126,7 @@ def _attach_submission_anchors(
     db: Session, thesis: Thesis, uploader: SysUser
 ) -> tuple[ThesisFile, ThesisFile]:
     """模拟学院已送审：两文件已落库，且论文锚定本次送审的版本。"""
+
     def meta(role: str, name: str) -> StoredFileMeta:
         return StoredFileMeta(
             object_key=f"test/{thesis.thesis_code}/{role}.pdf",
@@ -306,9 +306,7 @@ def test_school_profile_college_and_account_lifecycle(
     pre_disable_headers = {
         "Authorization": f"Bearer {relogin.json()['data']['access_token']}"
     }
-    assert (
-        client.get("/api/v1/auth/me", headers=pre_disable_headers).status_code == 200
-    )
+    assert client.get("/api/v1/auth/me", headers=pre_disable_headers).status_code == 200
     updated_account = client.put(
         f"{PREFIX}/college-accounts/{row.id}", headers=jwc, json={"status": 0}
     )
@@ -1067,7 +1065,12 @@ def test_preview_and_bundle_follow_anchors_and_rectification_version(
     school = db_session.get(School, cs.school_id)
     college = db_session.get(College, cs.college_id)
     thesis = _make_thesis(
-        db_session, school, college, cs, "ANCHOR-1", ThesisStatus.PENDING_SCHOOL,
+        db_session,
+        school,
+        college,
+        cs,
+        "ANCHOR-1",
+        ThesisStatus.PENDING_SCHOOL,
         submission_version=2,
     )
     storage = LocalFileStorage(
@@ -1090,19 +1093,26 @@ def test_preview_and_bundle_follow_anchors_and_rectification_version(
 
     p1, p2, p3, p4 = (pdf_bytes(n) for n in range(1, 5))
     main1 = create_thesis_file_record(
-        db_session, thesis=thesis, file_role="main_thesis",
+        db_session,
+        thesis=thesis,
+        file_role="main_thesis",
         meta=storage.save("送审主稿.pdf", p1, file_role="main_thesis"),
         uploaded_by=cs.id,
     )
     report1 = create_thesis_file_record(
-        db_session, thesis=thesis, file_role="plagiarism_report",
+        db_session,
+        thesis=thesis,
+        file_role="plagiarism_report",
         meta=storage.save("送查重报告.pdf", p2, file_role="plagiarism_report"),
         uploaded_by=cs.id,
     )
     for name in ("附件一.pdf", "附件二.pdf"):
         create_thesis_file_record(
-            db_session, thesis=thesis, file_role="attachment",
-            meta=storage.save(name, p1, file_role="attachment"), uploaded_by=cs.id,
+            db_session,
+            thesis=thesis,
+            file_role="attachment",
+            meta=storage.save(name, p1, file_role="attachment"),
+            uploaded_by=cs.id,
         )
     thesis.last_submitted_main_file_id = main1.id
     thesis.last_submitted_plagiarism_file_id = report1.id
@@ -1110,20 +1120,27 @@ def test_preview_and_bundle_follow_anchors_and_rectification_version(
 
     # 真实上传 v2 会撤销 v1 的 current；此时锚点陈旧，既不能取新稿也不能取旧稿。
     main_v2 = create_thesis_file_record(
-        db_session, thesis=thesis, file_role="main_thesis",
+        db_session,
+        thesis=thesis,
+        file_role="main_thesis",
         meta=storage.save("退稿后未送审新主稿.pdf", p2, file_role="main_thesis"),
         uploaded_by=cs.id,
     )
     create_thesis_file_record(
-        db_session, thesis=thesis, file_role="plagiarism_report",
-        meta=storage.save("退稿后未送审查重报告.pdf", p1, file_role="plagiarism_report"),
+        db_session,
+        thesis=thesis,
+        file_role="plagiarism_report",
+        meta=storage.save(
+            "退稿后未送审查重报告.pdf", p1, file_role="plagiarism_report"
+        ),
         uploaded_by=cs.id,
     )
     db_session.commit()
     stored_p1, stored_p2 = stored_content(main1), stored_content(main_v2)
     assert stored_p1 != stored_p2
     stale = client.get(
-        f"{PREFIX}/theses/{thesis.id}/preview-pdf", headers=jwc,
+        f"{PREFIX}/theses/{thesis.id}/preview-pdf",
+        headers=jwc,
         params={"file_role": "main_thesis"},
     )
     assert stale.status_code == 404 and stale.json()["code"] == 40400
@@ -1133,14 +1150,16 @@ def test_preview_and_bundle_follow_anchors_and_rectification_version(
     db_session.get(ThesisFile, report1.id).is_current = True
     db_session.commit()
     main_preview = client.get(
-        f"{PREFIX}/theses/{thesis.id}/preview-pdf", headers=jwc,
+        f"{PREFIX}/theses/{thesis.id}/preview-pdf",
+        headers=jwc,
         params={"file_role": "main_thesis"},
     )
     assert main_preview.status_code == 200, main_preview.text
     assert main_preview.headers["content-type"].startswith("application/pdf")
     assert main_preview.content == stored_p1 and main_preview.content != stored_p2
     report_preview = client.get(
-        f"{PREFIX}/theses/{thesis.id}/preview-pdf", headers=jwc,
+        f"{PREFIX}/theses/{thesis.id}/preview-pdf",
+        headers=jwc,
         params={"file_role": "plagiarism_report"},
     )
     assert report_preview.status_code == 200, report_preview.text
@@ -1149,7 +1168,12 @@ def test_preview_and_bundle_follow_anchors_and_rectification_version(
     bundle = client.get(f"{PREFIX}/theses/{thesis.id}/download-bundle", headers=jwc)
     assert bundle.status_code == 200, bundle.text
     with zipfile.ZipFile(io.BytesIO(bundle.content)) as zf:
-        assert set(zf.namelist()) == {"送审主稿.pdf", "送查重报告.pdf", "附件一.pdf", "附件二.pdf"}
+        assert set(zf.namelist()) == {
+            "送审主稿.pdf",
+            "送查重报告.pdf",
+            "附件一.pdf",
+            "附件二.pdf",
+        }
         assert zf.read("送审主稿.pdf") == stored_p1 and zf.read("送查重报告.pdf") == p2
         assert all("新" not in name and "整改" not in name for name in zf.namelist())
 
@@ -1157,7 +1181,8 @@ def test_preview_and_bundle_follow_anchors_and_rectification_version(
     anchored_report.original_name = "伪造扩展名.txt"
     db_session.commit()
     non_pdf = client.get(
-        f"{PREFIX}/theses/{thesis.id}/preview-pdf", headers=jwc,
+        f"{PREFIX}/theses/{thesis.id}/preview-pdf",
+        headers=jwc,
         params={"file_role": "plagiarism_report"},
     )
     assert non_pdf.status_code == 404 and non_pdf.json()["code"] == 40400
@@ -1177,34 +1202,55 @@ def test_preview_and_bundle_follow_anchors_and_rectification_version(
 
     # 非 RECTIFIED 状态一律拒绝；整改稿按最新整改单的 submit_version 查找。
     early = client.get(
-        f"{PREFIX}/theses/{thesis.id}/preview-pdf", headers=jwc,
+        f"{PREFIX}/theses/{thesis.id}/preview-pdf",
+        headers=jwc,
         params={"file_role": "rectification_thesis"},
     )
     assert early.status_code == 409 and early.json()["code"] == 40901
     record = RectificationRecord(
-        thesis_id=thesis.id, school_id=thesis.school_id, college_id=thesis.college_id,
-        issued_by=_user(db_session, "jwc_scu").id, issue_note="补充整改说明",
-        status="submitted", submitted_by=cs.id, submitted_at=utcnow(), submit_version=1,
+        thesis_id=thesis.id,
+        school_id=thesis.school_id,
+        college_id=thesis.college_id,
+        issued_by=_user(db_session, "jwc_scu").id,
+        issue_note="补充整改说明",
+        status="submitted",
+        submitted_by=cs.id,
+        submitted_at=utcnow(),
+        submit_version=1,
     )
     db_session.add(record)
     thesis.status = ThesisStatus.RECTIFIED.value
     db_session.commit()
     rect1 = create_thesis_file_record(
-        db_session, thesis=thesis, file_role="rectification_thesis",
-        meta=storage.save("已验收提交整改稿v1.pdf", p3, file_role="rectification_thesis"),
+        db_session,
+        thesis=thesis,
+        file_role="rectification_thesis",
+        meta=storage.save(
+            "已验收提交整改稿v1.pdf", p3, file_role="rectification_thesis"
+        ),
         uploaded_by=cs.id,
     )
     # 同一角色存在更高版本 current 诱饵；submit_version=1 时必须仍取 v1。
-    db_session.add(ThesisFile(
-        thesis_id=thesis.id, file_role="rectification_thesis",
-        original_name="未验收诱饵整改稿v2.pdf",
-        object_key=storage.save("未验收诱饵整改稿v2.pdf", p4, file_role="rectification_thesis").object_key,
-        mime_type="application/pdf", file_size=len(p4), sha256="1" * 64,
-        uploaded_by=cs.id, version=rect1.version + 1, is_current=True,
-    ))
+    db_session.add(
+        ThesisFile(
+            thesis_id=thesis.id,
+            file_role="rectification_thesis",
+            original_name="未验收诱饵整改稿v2.pdf",
+            object_key=storage.save(
+                "未验收诱饵整改稿v2.pdf", p4, file_role="rectification_thesis"
+            ).object_key,
+            mime_type="application/pdf",
+            file_size=len(p4),
+            sha256="1" * 64,
+            uploaded_by=cs.id,
+            version=rect1.version + 1,
+            is_current=True,
+        )
+    )
     db_session.commit()
     rect_preview = client.get(
-        f"{PREFIX}/theses/{thesis.id}/preview-pdf", headers=jwc,
+        f"{PREFIX}/theses/{thesis.id}/preview-pdf",
+        headers=jwc,
         params={"file_role": "rectification_thesis"},
     )
     assert rect_preview.status_code == 200, rect_preview.text
@@ -1212,21 +1258,31 @@ def test_preview_and_bundle_follow_anchors_and_rectification_version(
     assert rect_preview.content == stored_content(rect1) and rect_preview.content != p4
     for role in ("main_thesis", "plagiarism_report"):
         blocked = client.get(
-            f"{PREFIX}/theses/{thesis.id}/preview-pdf", headers=jwc,
+            f"{PREFIX}/theses/{thesis.id}/preview-pdf",
+            headers=jwc,
             params={"file_role": role},
         )
         assert blocked.status_code == 409 and blocked.json()["code"] == 40901
-    assert client.get(
-        f"{PREFIX}/theses/{thesis.id}/download-bundle", headers=jwc
-    ).status_code == 409
+    assert (
+        client.get(
+            f"{PREFIX}/theses/{thesis.id}/download-bundle", headers=jwc
+        ).status_code
+        == 409
+    )
 
     returned = client.post(
-        f"{PREFIX}/rectifications/{record.id}/verify", headers=jwc,
-        json={"decision": "returned", "expected_submit_version": 1, "verify_comment": "继续修改"},
+        f"{PREFIX}/rectifications/{record.id}/verify",
+        headers=jwc,
+        json={
+            "decision": "returned",
+            "expected_submit_version": 1,
+            "verify_comment": "继续修改",
+        },
     )
     assert returned.status_code == 200, returned.text
     rejected = client.get(
-        f"{PREFIX}/theses/{thesis.id}/preview-pdf", headers=jwc,
+        f"{PREFIX}/theses/{thesis.id}/preview-pdf",
+        headers=jwc,
         params={"file_role": "rectification_thesis"},
     )
     assert rejected.status_code == 409 and rejected.json()["code"] == 40901
@@ -1241,18 +1297,27 @@ def test_preview_and_bundle_follow_anchors_and_rectification_version(
     thesis.status = ThesisStatus.RECTIFIED.value
     db_session.commit()
     rect_preview2 = client.get(
-        f"{PREFIX}/theses/{thesis.id}/preview-pdf", headers=jwc,
+        f"{PREFIX}/theses/{thesis.id}/preview-pdf",
+        headers=jwc,
         params={"file_role": "rectification_thesis"},
     )
     assert rect_preview2.status_code == 200, rect_preview2.text
-    assert rect_preview2.content == p4 and rect_preview2.content != stored_content(rect1)
+    assert rect_preview2.content == p4 and rect_preview2.content != stored_content(
+        rect1
+    )
     approved = client.post(
-        f"{PREFIX}/rectifications/{record.id}/verify", headers=jwc,
-        json={"decision": "approved", "expected_submit_version": 2, "verify_comment": "验收通过"},
+        f"{PREFIX}/rectifications/{record.id}/verify",
+        headers=jwc,
+        json={
+            "decision": "approved",
+            "expected_submit_version": 2,
+            "verify_comment": "验收通过",
+        },
     )
     assert approved.status_code == 200, approved.text
     closed = client.get(
-        f"{PREFIX}/theses/{thesis.id}/preview-pdf", headers=jwc,
+        f"{PREFIX}/theses/{thesis.id}/preview-pdf",
+        headers=jwc,
         params={"file_role": "rectification_thesis"},
     )
     assert closed.status_code == 409 and closed.json()["code"] == 40901
@@ -1267,35 +1332,61 @@ def test_result_expert_projection_rejects_nested_and_wrong_types(
     jwc = _login(client, "jwc_scu")
     school = db_session.get(School, cs.school_id)
     college = db_session.get(College, cs.college_id)
-    thesis = _make_thesis(db_session, school, college, cs, "TYPES-1", ThesisStatus.FAILED)
+    thesis = _make_thesis(
+        db_session, school, college, cs, "TYPES-1", ThesisStatus.FAILED
+    )
     hidden = "HIDDEN-EXPERT-PII-9384"
     opinions = [
         {
-            "expert_alias": "专家乙", "total_score": 90, "grade": "A", "grade_label": "优秀",
-            "is_passed": True, "veto_triggered": False, "veto_reason": None, "comment": "结构清晰",
-            "expert_user_id": 999, "real_name": hidden, "nested": {"phone": hidden},
+            "expert_alias": "专家乙",
+            "total_score": 90,
+            "grade": "A",
+            "grade_label": "优秀",
+            "is_passed": True,
+            "veto_triggered": False,
+            "veto_reason": None,
+            "comment": "结构清晰",
+            "expert_user_id": 999,
+            "real_name": hidden,
+            "nested": {"phone": hidden},
         },
         "invalid-list-item",
         {
-            "expert_alias": {"real_name": hidden}, "total_score": True, "grade": ["A"],
-            "grade_label": 7, "is_passed": 1, "veto_triggered": "true",
-            "veto_reason": {"secret": hidden}, "comment": ["x"], "extra": hidden,
+            "expert_alias": {"real_name": hidden},
+            "total_score": True,
+            "grade": ["A"],
+            "grade_label": 7,
+            "is_passed": 1,
+            "veto_triggered": "true",
+            "veto_reason": {"secret": hidden},
+            "comment": ["x"],
+            "extra": hidden,
         },
         {
-            "expert_alias": "超" * 33, "total_score": float("nan"), "grade": "B",
-            "grade_label": "良" * 65, "is_passed": True, "veto_triggered": False,
-            "veto_reason": "学" * 2001, "comment": "评" * 5001,
+            "expert_alias": "超" * 33,
+            "total_score": float("nan"),
+            "grade": "B",
+            "grade_label": "良" * 65,
+            "is_passed": True,
+            "veto_triggered": False,
+            "veto_reason": "学" * 2001,
+            "comment": "评" * 5001,
         },
     ]
     _feedback(
-        db_session, thesis, leader.id, 1,
+        db_session,
+        thesis,
+        leader.id,
+        1,
         opinions=json.dumps({"items": opinions}, ensure_ascii=False),
     )
     # 顶层是字典而非 list 必须降级为空明细；下面的合法 list 才能读出严格投影。
     empty = client.get(f"{PREFIX}/results/{thesis.id}", headers=jwc)
     assert empty.status_code == 200, empty.text
     assert empty.json()["data"]["latest_feedback"]["expert_opinions"] == []
-    feedback = db_session.scalar(select(SchoolFeedback).where(SchoolFeedback.thesis_id == thesis.id))
+    feedback = db_session.scalar(
+        select(SchoolFeedback).where(SchoolFeedback.thesis_id == thesis.id)
+    )
     feedback.expert_opinions_snapshot_json = json.dumps(opinions, ensure_ascii=False)
     db_session.commit()
 
@@ -1304,17 +1395,37 @@ def test_result_expert_projection_rejects_nested_and_wrong_types(
     assert hidden not in detail.text
     projected = detail.json()["data"]["latest_feedback"]["expert_opinions"]
     assert len(projected) == 3
-    keys = {"expert_alias", "total_score", "grade", "grade_label", "is_passed",
-            "veto_triggered", "veto_reason", "comment"}
+    keys = {
+        "expert_alias",
+        "total_score",
+        "grade",
+        "grade_label",
+        "is_passed",
+        "veto_triggered",
+        "veto_reason",
+        "comment",
+    }
     assert all(set(item) == keys for item in projected)
     assert projected[0] == {
-        "expert_alias": "专家乙", "total_score": 90, "grade": "A", "grade_label": "优秀",
-        "is_passed": True, "veto_triggered": False, "veto_reason": None, "comment": "结构清晰",
+        "expert_alias": "专家乙",
+        "total_score": 90,
+        "grade": "A",
+        "grade_label": "优秀",
+        "is_passed": True,
+        "veto_triggered": False,
+        "veto_reason": None,
+        "comment": "结构清晰",
     }
     assert all(value is None for value in projected[1].values())
     assert projected[2] == {
-        "expert_alias": None, "total_score": None, "grade": "B", "grade_label": None,
-        "is_passed": True, "veto_triggered": False, "veto_reason": None, "comment": None,
+        "expert_alias": None,
+        "total_score": None,
+        "grade": "B",
+        "grade_label": None,
+        "is_passed": True,
+        "veto_triggered": False,
+        "veto_reason": None,
+        "comment": None,
     }
     pdf = client.get(f"{PREFIX}/results/{thesis.id}/export-pdf", headers=jwc)
     assert pdf.status_code == 200, pdf.text
@@ -1331,23 +1442,37 @@ def test_batch_approve_missing_materials_rolls_back_whole_batch(
     school = db_session.get(School, cs.school_id)
     college = db_session.get(College, cs.college_id)
     ready = _make_thesis(
-        db_session, school, college, cs, "BATCH-ANCHORED", ThesisStatus.PENDING_SCHOOL,
+        db_session,
+        school,
+        college,
+        cs,
+        "BATCH-ANCHORED",
+        ThesisStatus.PENDING_SCHOOL,
         submission_version=3,
     )
     _attach_submission_anchors(db_session, ready, cs)
     missing = _make_thesis(
-        db_session, school, college, cs, "BATCH-MISSING", ThesisStatus.PENDING_SCHOOL,
+        db_session,
+        school,
+        college,
+        cs,
+        "BATCH-MISSING",
+        ThesisStatus.PENDING_SCHOOL,
         submission_version=3,
     )
     ready_before = db_session.get(Thesis, ready.id).submitted_at
 
     def count(model, *where) -> int:
-        return db_session.scalar(select(func.count()).select_from(model).where(*where)) or 0
+        return (
+            db_session.scalar(select(func.count()).select_from(model).where(*where))
+            or 0
+        )
 
     audit_before = count(AuditLog)
     notices_before = count(Notification, Notification.category == "school_approval")
     rejected = client.post(
-        f"{PREFIX}/theses/batch-approve", headers=jwc,
+        f"{PREFIX}/theses/batch-approve",
+        headers=jwc,
         json={
             "items": [
                 {"thesis_id": ready.id, "expected_submission_version": 3},
@@ -1362,7 +1487,10 @@ def test_batch_approve_missing_materials_rolls_back_whole_batch(
     assert db_session.get(Thesis, ready.id).submitted_at == ready_before
     assert db_session.get(Thesis, missing.id).status == "PENDING_SCHOOL"
     assert count(AuditLog) == audit_before
-    assert count(Notification, Notification.category == "school_approval") == notices_before
+    assert (
+        count(Notification, Notification.category == "school_approval")
+        == notices_before
+    )
 
 
 def test_mysql_batch_approve_row_lock_serializes_concurrent_versions(
@@ -1375,11 +1503,10 @@ def test_mysql_batch_approve_row_lock_serializes_concurrent_versions(
         pytest.skip("需要 TEST_DATABASE_URL 指向真实 MySQL；SQLite 不能证明行锁")
     import threading
 
-    from sqlalchemy.orm import sessionmaker
-
     from app.core.deps import build_current_user
     from app.core.exceptions import ConflictError
     from app.modules.academic_affairs.schemas import BatchApproveRequest
+    from sqlalchemy.orm import sessionmaker
 
     seed_database(db_session)
     cs = _user(db_session, "cs_scu")
@@ -1388,7 +1515,12 @@ def test_mysql_batch_approve_row_lock_serializes_concurrent_versions(
     school = db_session.get(School, cs.school_id)
     college = db_session.get(College, cs.college_id)
     thesis = _make_thesis(
-        db_session, school, college, cs, "MYSQL-RACE-1", ThesisStatus.PENDING_SCHOOL,
+        db_session,
+        school,
+        college,
+        cs,
+        "MYSQL-RACE-1",
+        ThesisStatus.PENDING_SCHOOL,
         submission_version=3,
     )
     _attach_submission_anchors(db_session, thesis, cs)
@@ -1399,7 +1531,10 @@ def test_mysql_batch_approve_row_lock_serializes_concurrent_versions(
     )
 
     def count(model, *where) -> int:
-        return db_session.scalar(select(func.count()).select_from(model).where(*where)) or 0
+        return (
+            db_session.scalar(select(func.count()).select_from(model).where(*where))
+            or 0
+        )
 
     audit_before = count(AuditLog)
     notices_before = count(Notification, Notification.category == "school_approval")
@@ -1425,7 +1560,12 @@ def test_mysql_batch_approve_row_lock_serializes_concurrent_versions(
             try:
                 outcomes[label] = ("ok", service.batch_approve(db, actor, payload))
             except Exception as exc:  # noqa: BLE001 - 跨线程收集，由主线程断言
-                outcomes[label] = ("error", type(exc), getattr(exc, "code", None), str(exc))
+                outcomes[label] = (
+                    "error",
+                    type(exc),
+                    getattr(exc, "code", None),
+                    str(exc),
+                )
 
     first = threading.Thread(target=approve, args=("first",), daemon=True)
     second = threading.Thread(target=approve, args=("second",), daemon=True)
@@ -1447,7 +1587,10 @@ def test_mysql_batch_approve_row_lock_serializes_concurrent_versions(
     db_session.rollback()
     assert db_session.get(Thesis, thesis_id).status == "SUBMITTED"
     assert count(AuditLog) == audit_before + 1
-    assert count(Notification, Notification.category == "school_approval") == notices_before + 1
+    assert (
+        count(Notification, Notification.category == "school_approval")
+        == notices_before + 1
+    )
 
 
 def test_school_profile_student_count_bounds(
@@ -1514,9 +1657,7 @@ def test_contract_readonly_fields_and_college_account_target_boundaries(
     )
 
     for body in ({"college_code": "CS99"}, {"school_id": other_school.id}):
-        rejected = client.put(
-            f"{PREFIX}/colleges/{college.id}", headers=jwc, json=body
-        )
+        rejected = client.put(f"{PREFIX}/colleges/{college.id}", headers=jwc, json=body)
         assert rejected.status_code == 422, rejected.text
         assert rejected.json()["code"] == 42200
     db_session.rollback()
@@ -2157,8 +2298,7 @@ def test_mysql_verify_rectification_and_college_resubmit_lock_serializes(
                     locked_thesis is None
                     or locked_record is None
                     or locked_thesis.status != ThesisStatus.RECTIFIED.value
-                    or locked_record.status
-                    != RectificationStatus.SUBMITTED.value
+                    or locked_record.status != RectificationStatus.SUBMITTED.value
                 ):
                     raise ConflictError("整改状态或版本已变化", code=40901)
                 locked_record.response_note = "学院重提 v2"
