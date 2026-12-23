@@ -6,11 +6,11 @@
 
 ## 1. 评估院后端接口与领域服务
 
-- [ ] 1.1 `[Backend]` 在 `backend/app/modules/institute/schemas.py` 定义账号中心（含 `city_code`、专家 `school_id`/`is_external`、72h 随机临时密码、冲突任务撤回计数、强制下线）、含 `pass_score` 与 `grade_thresholds_json` 的版本化评审模板、绑定届别抽检/结批/作废、复审审批与大屏全部 Pydantic 模型
-- [ ] 1.2 `[Backend]` 在 `backend/app/modules/institute/service.py` 实现账号 CRUD（教务处建空壳校、校内专家必填所属高校、10 位强随机临时密码与 72h 补发、变更专家 `school_id` 自动撤回在途冲突任务并通知组长、一键强制下线自增 `token_version`）
-- [ ] 1.3 `[Backend]` 在 `backend/app/modules/institute/service.py` 实现评审指标模板管理（`pass_score`/`grade_thresholds_json` 与一二级权重校验，兼容临床医学/护理学 `9/8/7/5`；已被引用模板修改自动克隆 `version + 1` 保留历史只读）
-- [ ] 1.4 `[Backend]` 在 `backend/app/modules/institute/service.py` 实现市州编码抽检规则、绑定 `graduation_year` 的抽查/补抽批次生成（落盘 `SAMPLED`/`NOT_SAMPLED` 至 `sampling_batch_items`）、正常结批（`/close`，校验全部抽中论文达终态）、未派发批次作废（`/void`）以及复审审批（驳回不退还额度）
-- [ ] 1.5 `[Backend]` 在 `backend/app/modules/institute/service.py` 与 `router.py` 实现基于 `access_logs` 的大屏 PV/UV 与业务统计聚合，并挂载全部 `/api/v1/institute/*` 路由
+- [x] 1.1 `[Backend]` 在 `backend/app/modules/institute/schemas.py` 定义账号中心（含 `city_code`、专家 `school_id`/`is_external`、72h 随机临时密码、冲突任务撤回计数、强制下线）、含 `pass_score` 与 `grade_thresholds_json` 的版本化评审模板、绑定届别抽检/结批/作废、复审审批与大屏全部 Pydantic 模型
+- [x] 1.2 `[Backend]` 在 `backend/app/modules/institute/service.py` 实现账号 CRUD（教务处建空壳校、校内专家必填所属高校、10 位强随机临时密码与 72h 补发、变更专家 `school_id` 自动撤回在途冲突任务并通知组长、一键强制下线自增 `token_version`）
+- [x] 1.3 `[Backend]` 在 `backend/app/modules/institute/service.py` 实现评审指标模板管理（`pass_score`/`grade_thresholds_json` 与一二级权重校验，兼容临床医学/护理学 `9/8/7/5`；已被引用模板修改自动克隆 `version + 1` 保留历史只读）
+- [x] 1.4 `[Backend]` 在 `backend/app/modules/institute/service.py` 实现市州编码抽检规则、绑定 `graduation_year` 的抽查/补抽批次生成（落盘 `SAMPLED`/`NOT_SAMPLED` 至 `sampling_batch_items`）、正常结批（`/close`，校验全部抽中论文达终态）、未派发批次作废（`/void`）以及复审审批（驳回不退还额度）
+- [x] 1.5 `[Backend]` 在 `backend/app/modules/institute/service.py` 与 `router.py` 实现基于 `access_logs` 的大屏 PV/UV 与业务统计聚合，并挂载全部 `/api/v1/institute/*` 路由
 
 ## 2. 评估院前端管理页与深色数据大屏（统一复用 `tokens.css` / `<PageHeader>` / `<StatusTag>` / `echarts-theme.ts`）
 
@@ -21,6 +21,6 @@
 
 ## 3. 契约测试与 SDD 验收收口
 
-- [ ] 3.1 `[Contract/Test]` 编写 `backend/tests/test_institute.py`：覆盖校内专家缺 `school_id` 拒绝、72h 临时密码生成与补发、变更专家 `school_id` 自动撤回在途冲突任务并保留目标人数待补派、强制下线秒级吊销且禁对自己操作（40000）、标准 JSON 对象 `grade_thresholds_json` 与 `pass_score=7` 特殊模板配置、7 篇抽 20% 按 `ceil` 精准抽 2 篇、正常结批与未达终态拒结批（40901）、未派发批次作废、复审驳回不退还额度、大屏 `access_logs` PV/UV 与越权 403 测试
+- [x] 3.1 `[Contract/Test]` 编写 `backend/tests/test_institute.py`：覆盖校内专家缺 `school_id` 拒绝、72h 临时密码生成与补发、变更专家 `school_id` 自动撤回在途冲突任务并保留目标人数待补派、强制下线秒级吊销且禁对自己操作（40000）、标准 JSON 对象 `grade_thresholds_json` 与 `pass_score=7` 特殊模板配置、7 篇抽 20% 按 `ceil` 精准抽 2 篇、正常结批与未达终态拒结批（40901）、未派发批次作废、复审驳回不退还额度、大屏 `access_logs` PV/UV 与越权 403 测试
 - [ ] 3.2 `[Contract/Test]` 执行 `cd backend && pytest -v` 与 `cd frontend && npm run build` 全部零错误通过
-- [ ] 3.3 `[Contract/Test]` 执行 `openspec validate "evaluation-institute-portal" --strict` 通过且无跨轨道文件越界改动
+- [x] 3.3 `[Contract/Test]` 执行 `openspec validate "evaluation-institute-portal" --strict` 通过且无跨轨道文件越界改动
