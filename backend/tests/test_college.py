@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import zipfile
 from datetime import datetime
 from decimal import Decimal
@@ -183,8 +184,12 @@ def test_draft_update_duplicate_and_soft_delete_guards(
         json=_complete_payload(),
     )
     assert update.status_code == 200, update.text
-    assert update.json()["data"]["status"] == "DRAFT"
-    assert update.json()["data"]["supervisor"] == "李老师"
+    updated = update.json()["data"]
+    assert updated["status"] == "DRAFT"
+    assert updated["supervisor"] == "李老师"
+    assert updated["thesis_code"].startswith("SC26")
+    assert updated["thesis_code"] != draft["thesis_code"]
+    assert _fresh_thesis(db_session, draft["id"]).thesis_code == updated["thesis_code"]
 
     duplicate = client.post(
         "/api/v1/college/theses",
@@ -358,6 +363,133 @@ def test_submit_validates_13_fields_file_roles_audit_and_notifies_school(
     )
     assert repeated.status_code == 409
     assert repeated.json()["code"] == 40901
+
+
+def test_submit_rescans_existing_zip_attachments_with_final_identity(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    auth = _seed(client, db_session)
+    headers = auth["college"]
+    draft = client.post(
+        "/api/v1/college/theses",
+        headers=headers,
+        json={"title": "先传附件后补身份字段"},
+    )
+    assert draft.status_code == 200, draft.text
+    draft_id = draft.json()["data"]["id"]
+    assert draft.json()["data"]["thesis_code"].startswith("SC00")
+
+    # 上传时尚无学生姓名，含“张三”的条目名不会被上传时扫描拦截。
+    zip_upload = _upload(
+        client,
+        headers,
+        draft_id,
+        "attachment",
+        "代码附件.zip",
+        _make_zip({"张三_数据.csv": b"1,2,3"}),
+        mime="application/zip",
+    )
+    assert zip_upload.status_code == 200, zip_upload.text
+    zip_file_id = zip_upload.json()["data"]["id"]
+
+    updated = client.put(
+        f"/api/v1/college/theses/{draft_id}",
+        headers=headers,
+        json=_complete_payload(),
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["data"]["thesis_code"].startswith("SC26")
+
+    main = _upload(
+        client,
+        headers,
+        draft_id,
+        "main_thesis",
+        "盲审正文.pdf",
+        _make_pdf("main-zip-rescan"),
+        mime="application/pdf",
+    )
+    assert main.status_code == 200, main.text
+    report = _upload(
+        client,
+        headers,
+        draft_id,
+        "plagiarism_report",
+        "查重报告.pdf",
+        _make_pdf("report-zip-rescan"),
+        mime="application/pdf",
+    )
+    assert report.status_code == 200, report.text
+    confirmed = client.put(
+        f"/api/v1/college/theses/{draft_id}",
+        headers=headers,
+        json={"blind_confirmed": True},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    blocked = client.post(f"/api/v1/college/theses/{draft_id}/submit", headers=headers)
+    assert blocked.status_code == 400
+    assert blocked.json()["code"] == 40002
+    thesis_row = _fresh_thesis(db_session, draft_id)
+    assert thesis_row.status == "DRAFT"
+    assert thesis_row.submission_version == 0
+
+    # 删除命中附件后，同一篇论文可正常提交校审。
+    removed = client.delete(
+        f"/api/v1/college/theses/{draft_id}/files/{zip_file_id}", headers=headers
+    )
+    assert removed.status_code == 200, removed.text
+    submitted = client.post(
+        f"/api/v1/college/theses/{draft_id}/submit", headers=headers
+    )
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["data"]["status"] == "PENDING_SCHOOL"
+
+
+def test_pending_school_rejects_edit_upload_and_attachment_delete(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    auth = _seed(client, db_session)
+    headers = auth["college"]
+    thesis_id = _create_thesis(client, headers)["id"]
+    attachment = _upload(
+        client,
+        headers,
+        thesis_id,
+        "attachment",
+        "已传附件.pdf",
+        _make_pdf("existing-attachment"),
+        mime="application/pdf",
+    )
+    assert attachment.status_code == 200, attachment.text
+    attachment_id = attachment.json()["data"]["id"]
+
+    thesis = _fresh_thesis(db_session, thesis_id)
+    thesis.status = ThesisStatus.PENDING_SCHOOL.value
+    db_session.commit()
+
+    update = client.put(
+        f"/api/v1/college/theses/{thesis_id}",
+        headers=headers,
+        json={"title": "非可编辑态修改"},
+    )
+    upload = _upload(
+        client,
+        headers,
+        thesis_id,
+        "attachment",
+        "非可编辑态附件.pdf",
+        _make_pdf("not-editable"),
+        mime="application/pdf",
+    )
+    delete_attachment = client.delete(
+        f"/api/v1/college/theses/{thesis_id}/files/{attachment_id}", headers=headers
+    )
+    for response in (update, upload, delete_attachment):
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == 40901
 
 
 def test_returned_metadata_only_resubmit_and_changed_main_requires_new_report(
@@ -676,6 +808,29 @@ def test_csv_import_is_idempotent_and_ignores_soft_deleted_drafts(
     assert bad_rows.json()["data"]["imported_count"] == 0
     assert [row["row_no"] for row in bad_rows.json()["data"]["failed_rows"]] == [2, 3]
 
+    same_file_duplicates = header + (
+        "2026,工学,计算机学院,软件工程,软工2201,甲,20220999,赵老师,首行,摘要,1.00\n"
+        "2026,工学,计算机学院,软件工程,软工2201,乙,20220999,钱老师,重复一,摘要,1.00\n"
+        "2026,工学,计算机学院,软件工程,软工2201,丙,20220999,孙老师,重复二,摘要,1.00\n"
+        "2026,工学,计算机学院,软件工程,软工2201,丁,20220999,周老师,重复三,摘要,1.00\n"
+    )
+    duplicate_result = client.post(
+        "/api/v1/college/theses/import-csv",
+        headers=headers,
+        files={
+            "file": (
+                "same_file_duplicates.csv",
+                same_file_duplicates.encode("utf-8"),
+                "text/csv",
+            )
+        },
+    )
+    assert duplicate_result.status_code == 200, duplicate_result.text
+    duplicate_data = duplicate_result.json()["data"]
+    assert duplicate_data["imported_count"] == 1
+    assert [row["row_no"] for row in duplicate_data["failed_rows"]] == [3, 4, 5]
+    assert all("20220999" in row["reason"] for row in duplicate_data["failed_rows"])
+
 
 def _fresh_thesis_by_username(db: Session, username: str) -> SysUser:
     db.expire_all()
@@ -689,6 +844,17 @@ def test_cross_college_and_role_scope_are_denied(
 ) -> None:
     auth = _seed(client, db_session)
     thesis_id = _create_thesis(client, auth["college"])["id"]
+    own_file = _upload(
+        client,
+        auth["college"],
+        thesis_id,
+        "attachment",
+        "本院待删附件.pdf",
+        _make_pdf("own-file"),
+        mime="application/pdf",
+    )
+    assert own_file.status_code == 200, own_file.text
+    own_file_id = own_file.json()["data"]["id"]
     thesis = _fresh_thesis(db_session, thesis_id)
     jwc = _fresh_thesis_by_username(db_session, "jwc_scu")
     rect = RectificationRecord(
@@ -713,6 +879,10 @@ def test_cross_college_and_role_scope_are_denied(
         ),
         client.delete(
             f"/api/v1/college/theses/{thesis_id}", headers=auth["other_college"]
+        ),
+        client.delete(
+            f"/api/v1/college/theses/{thesis_id}/files/{own_file_id}",
+            headers=auth["other_college"],
         ),
         client.post(
             f"/api/v1/college/theses/{thesis_id}/submit", headers=auth["other_college"]
@@ -959,6 +1129,68 @@ def test_summary_quick_groups_latest_published_snapshot_and_redaction(
     assert listed.json()["data"]["total"] == 1
     assert listed.json()["data"]["items"][0]["avg_score"] == 88.0
     assert listed.json()["data"]["items"][0]["latest_feedback_round_no"] == 2
+
+
+def test_snapshot_json_anomalies_log_warning_and_return_safe_detail(
+    client: TestClient,
+    db_session: Session,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    auth = _seed(client, db_session)
+    headers = auth["college"]
+    thesis_id = _create_thesis(client, headers)["id"]
+    leader = _fresh_thesis_by_username(db_session, "leader_01")
+
+    invalid_json = SchoolFeedback(
+        thesis_id=thesis_id,
+        leader_user_id=leader.id,
+        round_no=1,
+        summary_comment="首轮异常快照",
+        avg_score_snapshot=Decimal("60.00"),
+        grade_snapshot="C",
+        status_snapshot="PASSED",
+        expert_opinions_snapshot_json="{broken-json",
+        pushed_at=datetime(2026, 3, 1, 9, 0),
+    )
+    invalid_structure = SchoolFeedback(
+        thesis_id=thesis_id,
+        leader_user_id=leader.id,
+        round_no=2,
+        summary_comment="次轮结构异常快照",
+        avg_score_snapshot=Decimal("70.00"),
+        grade_snapshot="C",
+        status_snapshot="PASSED",
+        expert_opinions_snapshot_json='{"unexpected": true}',
+        pushed_at=datetime(2026, 3, 2, 9, 0),
+    )
+    db_session.add_all([invalid_json, invalid_structure])
+    db_session.commit()
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="app.modules.college.service"):
+        detail = client.get(f"/api/v1/college/results/{thesis_id}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    data = detail.json()["data"]
+    assert data["latest_feedback"]["round_no"] == 2
+    assert data["latest_feedback"]["expert_opinions"] == []
+    assert data["published_feedback_history"][0]["round_no"] == 1
+    assert data["published_feedback_history"][0]["expert_opinions"] == []
+
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "app.modules.college.service"
+    ]
+    assert any(
+        "invalid expert_opinions_snapshot_json JSON" in message
+        and f"feedback_id={invalid_json.id}" in message
+        for message in messages
+    )
+    assert any(
+        "invalid expert_opinions_snapshot_json structure" in message
+        and f"feedback_id={invalid_structure.id}" in message
+        for message in messages
+    )
 
 
 def test_export_pdf_requires_feedback_and_excludes_expert_identity(

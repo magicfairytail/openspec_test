@@ -5,11 +5,13 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import uuid
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -31,6 +33,7 @@ from app.core.storage import (
     build_thesis_sensitive_keywords,
     create_thesis_file_record,
     get_storage,
+    scan_zip_sensitive_names,
 )
 from app.db.base import utcnow
 from app.models.governance import Notification, RectificationRecord, SchoolFeedback
@@ -192,6 +195,7 @@ ALLOWED_OPINION_FIELDS: tuple[str, ...] = (
 DISCIPLINE_CATEGORY_VALUES: frozenset[str] = frozenset(
     item["value"] for item in DISCIPLINE_CATEGORIES
 )
+logger = logging.getLogger(__name__)
 
 
 def _scope_ids(user: CurrentUser) -> tuple[int, int]:
@@ -449,7 +453,15 @@ def update_thesis(
         if field in data:
             setattr(thesis, field, _clean_text(data[field]))
     if "graduation_year" in data:
-        thesis.graduation_year = int(data["graduation_year"] or 0)
+        previous_year = int(thesis.graduation_year or 0)
+        new_year = int(data["graduation_year"] or 0)
+        thesis.graduation_year = new_year
+        if (
+            not (1900 <= previous_year <= 2100)
+            and 1900 <= new_year <= 2100
+            and thesis.thesis_code.upper().startswith("SC00")
+        ):
+            thesis.thesis_code = _new_thesis_code(new_year)
     if "plagiarism_rate" in data:
         thesis.plagiarism_rate = _normalize_rate(data["plagiarism_rate"])
     if "blind_confirmed" in data:
@@ -600,12 +612,48 @@ def _missing_submit_fields(thesis: Thesis) -> list[str]:
     return [field for field in REQUIRED_SUBMIT_FIELDS if field in missing]
 
 
+def _rescan_current_zip_attachments(
+    db: Session,
+    user: CurrentUser,
+    thesis: Thesis,
+    *,
+    storage: Any | None = None,
+) -> None:
+    attachments = list(
+        db.scalars(
+            select(ThesisFile)
+            .where(
+                ThesisFile.thesis_id == thesis.id,
+                ThesisFile.file_role == FileRole.ATTACHMENT.value,
+                ThesisFile.is_current.is_(True),
+            )
+            .order_by(ThesisFile.id.asc())
+        )
+    )
+    zip_attachments = [
+        item for item in attachments if item.original_name.lower().endswith(".zip")
+    ]
+    if not zip_attachments:
+        return
+
+    keywords = build_thesis_sensitive_keywords(
+        thesis,
+        school_name=user.school_name,
+        college_name=user.college_name,
+    )
+    storage_backend = _resolve_storage(storage)
+    for zip_file in zip_attachments:
+        with storage_backend.open_stream(zip_file.object_key) as stream:
+            scan_zip_sensitive_names(stream.read(), keywords)
+
+
 def submit_thesis_for_school(
     db: Session,
     user: CurrentUser,
     thesis_id: int,
     *,
     request: Any = None,
+    storage: Any | None = None,
 ) -> SubmissionResponse:
     thesis = _load_thesis(db, user, thesis_id, lock=True, include_deleted=True)
     if thesis.is_deleted or thesis.status not in DRAFT_EDITABLE_STATUSES:
@@ -619,6 +667,9 @@ def submit_thesis_for_school(
             code=42200,
             data={"missing_fields": missing_fields},
         )
+
+    # 草稿允许先传附件后补身份字段；提交时用最终身份关键词复扫已存 ZIP 条目名。
+    _rescan_current_zip_attachments(db, user, thesis, storage=storage)
 
     main_file = _active_file(db, thesis.id, FileRole.MAIN_THESIS.value)
     report_file = _active_file(db, thesis.id, FileRole.PLAGIARISM_REPORT.value)
@@ -883,18 +934,38 @@ def get_result_summary(
     )
 
 
-def _sanitize_opinions(snapshot_json: str | None) -> list[ExpertOpinionItem]:
+def _sanitize_opinions(
+    snapshot_json: str | None,
+    *,
+    feedback_id: int | None = None,
+) -> list[ExpertOpinionItem]:
     if not snapshot_json:
         return []
     try:
         raw = json.loads(snapshot_json)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as exc:
+        logger.warning(
+            "invalid expert_opinions_snapshot_json JSON feedback_id=%s error_type=%s",
+            feedback_id,
+            type(exc).__name__,
+        )
         return []
     if not isinstance(raw, list):
+        logger.warning(
+            "invalid expert_opinions_snapshot_json structure feedback_id=%s root_type=%s",
+            feedback_id,
+            type(raw).__name__,
+        )
         return []
     opinions: list[ExpertOpinionItem] = []
     for index, item in enumerate(raw, start=1):
         if not isinstance(item, dict):
+            logger.warning(
+                "invalid expert opinion entry feedback_id=%s index=%s item_type=%s",
+                feedback_id,
+                index,
+                type(item).__name__,
+            )
             continue
         normalized = {key: item.get(key) for key in ALLOWED_OPINION_FIELDS}
         if not normalized.get("expert_alias"):
@@ -903,7 +974,15 @@ def _sanitize_opinions(snapshot_json: str | None) -> list[ExpertOpinionItem]:
             normalized["veto_triggered"] = False
         if normalized.get("comment") is None:
             normalized["comment"] = ""
-        opinions.append(ExpertOpinionItem.model_validate(normalized))
+        try:
+            opinions.append(ExpertOpinionItem.model_validate(normalized))
+        except ValidationError as exc:
+            logger.warning(
+                "invalid expert opinion fields feedback_id=%s index=%s error_count=%s",
+                feedback_id,
+                index,
+                len(exc.errors()),
+            )
     return opinions
 
 
@@ -942,7 +1021,10 @@ def _feedback_item(feedback: SchoolFeedback) -> PublishedFeedbackItem:
         grade_label=_grade_label(grade),
         is_passed=_feedback_is_passed(grade, feedback.status_snapshot),
         status_snapshot=feedback.status_snapshot,
-        expert_opinions=_sanitize_opinions(feedback.expert_opinions_snapshot_json),
+        expert_opinions=_sanitize_opinions(
+            feedback.expert_opinions_snapshot_json,
+            feedback_id=feedback.id,
+        ),
         pushed_at=feedback.pushed_at,
     )
 
