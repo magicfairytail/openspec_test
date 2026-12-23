@@ -13,10 +13,10 @@
 
 ## 2. 二级学院前端页面（统一复用 `tokens.css` / `common.css` / `<PageHeader>` / `<StatusTag>`）
 
-- [ ] 2.1 `[Frontend]` 在 `frontend/src/api/college.ts` 封装二级学院全部 API（含多角色 PDF 上传、草稿删除与 PDF 报告下载）
-- [ ] 2.2 `[Frontend]` 实现 `UploadMaterialView.vue`（含届别、学科门类下拉、指导教师、必填查重率与查重报告 PDF、盲审匿名确认提示、多附件追加列表及幂等 CSV 导入抽屉）
-- [ ] 2.3 `[Frontend]` 实现 `ResultsView.vue`（含 `draft_total` 与 `submitted_to_school_total` 统一口径统计条、快捷分组与精确状态筛选、草稿删除、退回原地修改重报弹窗、组长总结与匿名专家评语明细展示及中文 PDF 导出）
-- [ ] 2.4 `[Frontend]` 实现 `RectificationsView.vue`（强制上传新版整改论文 `rectification_thesis` PDF、可选多份整改佐证附件与整改说明提交）并更新 `router/modules/college.ts`
+- [x] 2.1 `[Frontend]` 在 `frontend/src/api/college.ts` 封装二级学院全部 API（含多角色 PDF 上传、草稿删除与 PDF 报告下载）
+- [x] 2.2 `[Frontend]` 实现 `UploadMaterialView.vue`（含届别、学科门类下拉、指导教师、必填查重率与查重报告 PDF、盲审匿名确认提示、多附件追加列表及幂等 CSV 导入抽屉）
+- [x] 2.3 `[Frontend]` 实现 `ResultsView.vue`（含 `draft_total` 与 `submitted_to_school_total` 统一口径统计条、快捷分组与精确状态筛选、草稿删除、退回原地修改重报弹窗、组长总结与匿名专家评语明细展示及中文 PDF 导出）
+- [x] 2.4 `[Frontend]` 实现 `RectificationsView.vue`（强制上传新版整改论文 `rectification_thesis` PDF、可选多份整改佐证附件与整改说明提交）并更新 `router/modules/college.ts`
 
 ## 3. 契约测试与 SDD 验收收口
 
