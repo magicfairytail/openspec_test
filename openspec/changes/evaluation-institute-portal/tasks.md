@@ -14,10 +14,10 @@
 
 ## 2. 评估院前端管理页与深色数据大屏（统一复用 `tokens.css` / `<PageHeader>` / `<StatusTag>` / `echarts-theme.ts`）
 
-- [ ] 2.1 `[Frontend]` 在 `frontend/src/api/institute.ts` 封装全部评估院端 REST API 客户端方法
-- [ ] 2.2 `[Frontend]` 实现 `AccountsView.vue`（含市州选择、专家所属高校/校外标记、一次性临时密码展示弹窗、补发临时密码与一键强制下线）与 `RubricsView.vue`（展示版本号、`pass_score` 与 `grade_thresholds_json` 配置及临床医学 `9/8/7/5` 预设）
-- [ ] 2.3 `[Frontend]` 实现 `SamplingRulesView.vue`（21 市州下拉、必填届别生成/补抽名单、批次明细抽屉、正常结批按钮与未派发批次作废）与 `RechecksView.vue`
-- [ ] 2.4 `[Frontend]` 实现 `DashboardView.vue`（打开自动上报 `dashboard_open` 访问打点，使用 `--sc-screen-*` 与 `SC_SCREEN_BASE_OPTION` 渲染真实 PV/UV、月度趋势、高校排名、查重率与等级分布）并更新 `router/modules/institute.ts`
+- [x] 2.1 `[Frontend]` 在 `frontend/src/api/institute.ts` 封装全部评估院端 REST API 客户端方法
+- [x] 2.2 `[Frontend]` 实现 `AccountsView.vue`（含市州选择、专家所属高校/校外标记、一次性临时密码展示弹窗、补发临时密码与一键强制下线）与 `RubricsView.vue`（展示版本号、`pass_score` 与 `grade_thresholds_json` 配置及临床医学 `9/8/7/5` 预设）
+- [x] 2.3 `[Frontend]` 实现 `SamplingRulesView.vue`（21 市州下拉、必填届别生成/补抽名单、批次明细抽屉、正常结批按钮与未派发批次作废）与 `RechecksView.vue`
+- [x] 2.4 `[Frontend]` 实现 `DashboardView.vue`（打开自动上报 `dashboard_open` 访问打点，使用 `--sc-screen-*` 与 `SC_SCREEN_BASE_OPTION` 渲染真实 PV/UV、月度趋势、高校排名、查重率与等级分布）并更新 `router/modules/institute.ts`
 
 ## 3. 契约测试与 SDD 验收收口
 
