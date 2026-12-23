@@ -21,5 +21,5 @@
 ## 3. 契约测试与 SDD 验收收口
 
 - [x] 3.1 `[Contract/Test]` 编写 `backend/tests/test_college.py`：覆盖提交校审 13 项必填校验（缺项 42200）、仅改摘要保留原配对报告重报成功、先传报告后传正文/同秒上传成功、换正文复用旧报告 ID 拒交（40000）、误传附件独立软删除（`DELETE /files/{file_id}`）、`.docx` 去属性与 `.zip` 敏感名拦截、纯草稿软删除与非草稿禁删、CSV 幂等、跨学院 40300、校院统一口径与 4 个快捷分组全映射、首次反馈前导出 PDF 返回 `40901`、整改上传 `rectification_thesis` 不失效原 `main_thesis` 且递增 `submit_version` 通知教务处
-- [ ] 3.2 `[Contract/Test]` 执行 `cd backend && pytest -v` 与 `cd frontend && npm run build` 零错误通过
-- [ ] 3.3 `[Contract/Test]` 执行 `openspec validate "college-submission" --strict` 通过且无跨轨道文件越界改动
+- [x] 3.2 `[Contract/Test]` 执行 `cd backend && pytest -v` 与 `cd frontend && npm run build` 零错误通过
+- [x] 3.3 `[Contract/Test]` 执行 `openspec validate "college-submission" --strict` 通过且无跨轨道文件越界改动
