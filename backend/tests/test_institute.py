@@ -1998,3 +1998,929 @@ def test_dashboard_overview_empty_and_with_business_data(
     assert only_2025.status_code == 200
     assert only_2025.json()["data"]["traffic_stats"]["pv"] == 1
     assert only_2025.json()["data"]["kpi"]["total_theses"] == 0
+
+
+# ================= T2 增量：权限矩阵 / 契约边界 / 状态流转补充 =================
+
+
+def test_institute_write_and_detail_endpoints_require_institute_admin(
+    client: TestClient, db_session: Session
+) -> None:
+    """补充 T2 权限矩阵：全部写接口与详情子路由同样只允许 institute_admin（40100 / 40300）。"""
+    seed_database(db_session)
+    endpoints = [
+        ("PUT", "/api/v1/institute/accounts/1", {"real_name": "越权改名"}),
+        ("POST", "/api/v1/institute/accounts/1/reset-password", {}),
+        ("POST", "/api/v1/institute/accounts/1/force-logout", {}),
+        ("POST", "/api/v1/institute/rubrics", _rubric_payload()),
+        ("PUT", "/api/v1/institute/rubrics/1", _rubric_payload()),
+        ("GET", "/api/v1/institute/sampling-batches/1/items", None),
+        ("POST", "/api/v1/institute/sampling-batches/1/void", {"reason": "越权作废"}),
+        ("POST", "/api/v1/institute/sampling-batches/1/close", {}),
+        (
+            "POST",
+            "/api/v1/institute/rechecks/1/decide",
+            {"decision": "approved", "decision_comment": "越权审批"},
+        ),
+    ]
+
+    for method, path, body in endpoints:
+        resp = (
+            getattr(client, method.lower())(path, json=body)
+            if body is not None
+            else getattr(client, method.lower())(path)
+        )
+        assert resp.status_code == 401, (method, path, resp.text)
+        assert resp.json()["code"] == 40100, (method, path)
+
+    for username in ("jwc_scu", "cs_scu", "leader_01", "expert_01"):
+        headers = _headers(_login(client, username).json()["data"]["access_token"])
+        for method, path, body in endpoints:
+            resp = (
+                getattr(client, method.lower())(path, headers=headers, json=body)
+                if body is not None
+                else getattr(client, method.lower())(path, headers=headers)
+            )
+            assert resp.status_code == 403, (username, method, path, resp.text)
+            assert resp.json()["code"] == 40300, (username, method, path)
+
+
+def test_account_update_boundaries_and_list_filters(
+    client: TestClient, db_session: Session
+) -> None:
+    headers, admin = _admin_headers(client, db_session)
+    school_a, _ = _make_org(db_session, "SC-ACC-EDGE-A")
+    db_session.commit()
+
+    # 评估院端不直接创建/管理二级学院账号 -> 42200
+    college_create = client.post(
+        "/api/v1/institute/accounts",
+        headers=headers,
+        json={"username": "college_edge", "real_name": "二级学院", "role": "college"},
+    )
+    assert college_create.status_code == 422
+    assert college_create.json()["code"] == 42200
+
+    # 创建专家时 school_id 不存在 -> 40400
+    bad_school_create = client.post(
+        "/api/v1/institute/accounts",
+        headers=headers,
+        json={
+            "username": "expert_bad_school",
+            "real_name": "无效高校专家",
+            "role": "expert",
+            "school_id": 999999,
+        },
+    )
+    assert bad_school_create.status_code == 404
+    assert bad_school_create.json()["code"] == 40400
+
+    created = client.post(
+        "/api/v1/institute/accounts",
+        headers=headers,
+        json={
+            "username": "expert_edge",
+            "real_name": "边界专家",
+            "role": "expert",
+            "phone": "13800002222",
+            "email": "Edge.Expert@Example.com",
+            "school_id": school_a.id,
+        },
+    )
+    assert created.status_code == 200, created.text
+    expert_id = created.json()["data"]["id"]
+
+    # 更新为不存在高校 -> 40400
+    bad_update = client.put(
+        f"/api/v1/institute/accounts/{expert_id}",
+        headers=headers,
+        json={"school_id": 999999},
+    )
+    assert bad_update.status_code == 404
+    assert bad_update.json()["code"] == 40400
+
+    # 所属高校未变化时不触发任何撤回
+    same_school = client.put(
+        f"/api/v1/institute/accounts/{expert_id}",
+        headers=headers,
+        json={"school_id": school_a.id, "real_name": "边界专家"},
+    )
+    assert same_school.status_code == 200, same_school.text
+    assert same_school.json()["data"]["revoked_conflict_assignments"] == 0
+
+    # 转为校外专家并清空所属高校 -> 允许；再改回校内且未指定高校 -> 42200
+    external = client.put(
+        f"/api/v1/institute/accounts/{expert_id}",
+        headers=headers,
+        json={"school_id": None, "is_external": True},
+    )
+    assert external.status_code == 200, external.text
+    external_data = external.json()["data"]
+    assert external_data["is_external"] is True
+    assert external_data["school_id"] is None
+    profile = db_session.scalar(
+        select(ExpertProfile).where(ExpertProfile.user_id == expert_id)
+    )
+    assert profile is not None
+    assert profile.school_id is None
+    assert profile.is_external is True
+    assert profile.organization == "校外专家"
+
+    missing_school = client.put(
+        f"/api/v1/institute/accounts/{expert_id}",
+        headers=headers,
+        json={"is_external": False},
+    )
+    assert missing_school.status_code == 422
+    assert missing_school.json()["code"] == 42200
+
+    # 管理员禁止变更本人角色 -> 40000
+    self_role = client.put(
+        f"/api/v1/institute/accounts/{admin.id}",
+        headers=headers,
+        json={"role": UserRole.ACADEMIC_AFFAIRS.value},
+    )
+    assert self_role.status_code == 400
+    assert self_role.json()["code"] == 40000
+
+    # 账号列表：非法角色筛选 42200；手机号/邮箱精确哈希检索与状态筛选
+    bad_role = client.get("/api/v1/institute/accounts?role=bogus", headers=headers)
+    assert bad_role.status_code == 422
+    assert bad_role.json()["code"] == 42200
+
+    by_phone = client.get(
+        "/api/v1/institute/accounts?role=expert&keyword=13800002222",
+        headers=headers,
+    )
+    assert by_phone.status_code == 200
+    assert by_phone.json()["data"]["total"] == 1
+    assert by_phone.json()["data"]["items"][0]["id"] == expert_id
+    assert by_phone.json()["data"]["items"][0]["phone_masked"] == "138****2222"
+
+    by_email = client.get(
+        "/api/v1/institute/accounts?keyword=edge.expert@example.com",
+        headers=headers,
+    )
+    assert by_email.status_code == 200
+    assert by_email.json()["data"]["total"] == 1
+    assert by_email.json()["data"]["items"][0]["id"] == expert_id
+    assert by_email.json()["data"]["items"][0]["email_masked"] == "e***@example.com"
+
+    disabled_filter = client.get(
+        "/api/v1/institute/accounts?role=expert&status=0&keyword=13800002222",
+        headers=headers,
+    )
+    assert disabled_filter.status_code == 200
+    assert disabled_filter.json()["data"]["total"] == 0
+
+
+def test_rubric_threshold_boundaries_defaults_and_record_clone(
+    client: TestClient, db_session: Session
+) -> None:
+    headers, admin = _admin_headers(client, db_session)
+
+    # 阈值非法族：A>max_score / A==B / B==C / 缺键 / 多键 / D<0 全部 42200
+    invalid_thresholds = [
+        {"A": 101, "B": 75, "C": 60, "D": 0},
+        {"A": 90, "B": 90, "C": 60, "D": 0},
+        {"A": 90, "B": 60, "C": 60, "D": 0},
+        {"A": 90, "B": 75, "C": 60},
+        {"A": 90, "B": 75, "C": 60, "D": 0, "E": 1},
+        {"A": 90, "B": 75, "C": 60, "D": -1},
+    ]
+    for thresholds in invalid_thresholds:
+        resp = client.post(
+            "/api/v1/institute/rubrics",
+            headers=headers,
+            json=_rubric_payload(grade_thresholds_json=thresholds),
+        )
+        assert resp.status_code == 422, (thresholds, resp.text)
+        assert resp.json()["code"] == 42200, thresholds
+
+    # 权重与指标项边界：同一级权重不一致 / 权重<=0 / 二级满分<=0
+    inconsistent_weight = client.post(
+        "/api/v1/institute/rubrics",
+        headers=headers,
+        json=_rubric_payload(
+            items=[
+                {
+                    "level1_name": "指标一",
+                    "level1_weight": 60,
+                    "level2_name": "要素一",
+                    "max_score": 30,
+                },
+                {
+                    "level1_name": "指标一",
+                    "level1_weight": 50,
+                    "level2_name": "要素二",
+                    "max_score": 20,
+                },
+            ]
+        ),
+    )
+    assert inconsistent_weight.status_code == 422
+    assert inconsistent_weight.json()["code"] == 42200
+
+    non_positive_cases = [
+        [
+            {
+                "level1_name": "指标一",
+                "level1_weight": 0,
+                "level2_name": "要素一",
+                "max_score": 1,
+            }
+        ],
+        [
+            {
+                "level1_name": "指标一",
+                "level1_weight": 10,
+                "level2_name": "要素一",
+                "max_score": 0,
+            }
+        ],
+    ]
+    for items in non_positive_cases:
+        resp = client.post(
+            "/api/v1/institute/rubrics",
+            headers=headers,
+            json=_rubric_payload(
+                max_score=10,
+                pass_score=6,
+                grade_thresholds_json={"A": 9, "B": 8, "C": 6, "D": 0},
+                items=items,
+            ),
+        )
+        assert resp.status_code == 422, (items, resp.text)
+        assert resp.json()["code"] == 42200
+
+    # grade_thresholds_json 以 JSON 字符串传入时仍按契约归一化为对象返回
+    string_thresholds = client.post(
+        "/api/v1/institute/rubrics",
+        headers=headers,
+        json=_rubric_payload(
+            rubric_name="字符串阈值模板",
+            discipline_category="哲学",
+            grade_thresholds_json=json.dumps({"A": 90, "B": 75, "C": 60, "D": 0}),
+        ),
+    )
+    assert string_thresholds.status_code == 200, string_thresholds.text
+    assert string_thresholds.json()["data"]["grade_thresholds_json"] == {
+        "A": 90,
+        "B": 75,
+        "C": 60,
+        "D": 0,
+    }
+
+    # 同门类默认模板唯一：新建 is_default 自动清除旧默认标记
+    first_default = client.post(
+        "/api/v1/institute/rubrics",
+        headers=headers,
+        json=_rubric_payload(
+            rubric_name="历史学默认一", discipline_category="历史学", is_default=True
+        ),
+    )
+    second_default = client.post(
+        "/api/v1/institute/rubrics",
+        headers=headers,
+        json=_rubric_payload(
+            rubric_name="历史学默认二", discipline_category="历史学", is_default=True
+        ),
+    )
+    assert first_default.status_code == 200 and second_default.status_code == 200
+    history = client.get(
+        "/api/v1/institute/rubrics?discipline_category=历史学&page_size=100",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    history_items = {item["id"]: item for item in history.json()["data"]["items"]}
+    assert history_items[first_default.json()["data"]["id"]]["is_default"] is False
+    assert history_items[second_default.json()["data"]["id"]]["is_default"] is True
+
+    # 未被引用模板可原地修改状态（status=0 停用），状态筛选生效
+    first_id = first_default.json()["data"]["id"]
+    disabled = client.put(
+        f"/api/v1/institute/rubrics/{first_id}",
+        headers=headers,
+        json=_rubric_payload(
+            rubric_name="历史学默认一（停用）",
+            discipline_category="历史学",
+            is_default=False,
+            status=0,
+        ),
+    )
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["data"]["id"] == first_id
+    assert disabled.json()["data"]["status"] == 0
+    disabled_list = client.get(
+        "/api/v1/institute/rubrics?discipline_category=历史学&status=0",
+        headers=headers,
+    )
+    assert disabled_list.json()["data"]["total"] == 1
+    assert disabled_list.json()["data"]["items"][0]["id"] == first_id
+
+    # 仅被 review_records 引用（无 review_assignments 引用）同样触发克隆 version+1
+    record_rubric = client.post(
+        "/api/v1/institute/rubrics",
+        headers=headers,
+        json=_rubric_payload(
+            rubric_name="被评议记录引用模板",
+            discipline_category="理学",
+            is_default=True,
+        ),
+    )
+    assert record_rubric.status_code == 200, record_rubric.text
+    record_rubric_id = record_rubric.json()["data"]["id"]
+    school, college = _make_org(db_session, "SC-RUBRIC-RECORD")
+    thesis = _make_thesis(db_session, school, college, admin, "RUBRIC-RECORD-REF", status="SAMPLED")
+    expert = db_session.scalar(select(SysUser).where(SysUser.username == "expert_01"))
+    assert expert is not None
+    assignment = ReviewAssignment(
+        thesis_id=thesis.id,
+        expert_user_id=expert.id,
+        assigned_by=admin.id,
+        round_no=1,
+        status="submitted",
+        rubric_id=None,
+    )
+    db_session.add(assignment)
+    db_session.flush()
+    db_session.add(
+        ReviewRecord(
+            assignment_id=assignment.id,
+            rubric_id=record_rubric_id,
+            comment="历史评议引用",
+            is_draft=False,
+            submitted_at=utcnow(),
+        )
+    )
+    db_session.commit()
+
+    cloned = client.put(
+        f"/api/v1/institute/rubrics/{record_rubric_id}",
+        headers=headers,
+        json=_rubric_payload(
+            rubric_name="被评议记录引用模板 v2",
+            discipline_category="理学",
+            pass_score=65,
+            grade_thresholds_json={"A": 90, "B": 75, "C": 65, "D": 0},
+            is_default=True,
+        ),
+    )
+    assert cloned.status_code == 200, cloned.text
+    cloned_data = cloned.json()["data"]
+    assert cloned_data["id"] != record_rubric_id
+    assert cloned_data["version"] == 2
+    assert cloned_data["parent_rubric_id"] == record_rubric_id
+    assert cloned_data["pass_score"] == 65.0
+    db_session.expire_all()
+    old = db_session.get(ReviewRubric, record_rubric_id)
+    assert old is not None
+    assert old.status == 0
+    assert old.is_default is False
+    assert old.pass_score == Decimal("60.00")
+    record_row = db_session.scalar(
+        select(ReviewRecord).where(ReviewRecord.assignment_id == assignment.id)
+    )
+    assert record_row is not None
+    assert record_row.rubric_id == record_rubric_id
+
+
+def test_sampling_filters_and_explicit_rule_selection(
+    client: TestClient, db_session: Session
+) -> None:
+    headers, admin = _admin_headers(client, db_session)
+
+    # 尚无生效规则且未传 rule_id -> 40000；显式 rule_id 不存在 -> 40400
+    no_rule = client.post(
+        "/api/v1/institute/sampling-batches/generate",
+        headers=headers,
+        json={"graduation_year": 2026},
+    )
+    assert no_rule.status_code == 400
+    assert no_rule.json()["code"] == 40000
+    unknown_rule = client.post(
+        "/api/v1/institute/sampling-batches/generate",
+        headers=headers,
+        json={"graduation_year": 2026, "rule_id": 999999},
+    )
+    assert unknown_rule.status_code == 404
+    assert unknown_rule.json()["code"] == 40400
+
+    school_a, college_a = _make_org(db_session, "SC-FILT-A", city_code="510100")
+    school_b, college_b = _make_org(db_session, "SC-FILT-B", city_code="510100")
+    school_c, college_c = _make_org(db_session, "SC-FILT-C", city_code="510700")
+    thesis_a_cs = _make_thesis(
+        db_session,
+        school_a,
+        college_a,
+        admin,
+        "FILT-A-CS",
+        major="计算机科学与技术",
+        discipline_category="工学",
+    )
+    thesis_a_law = _make_thesis(
+        db_session,
+        school_a,
+        college_a,
+        admin,
+        "FILT-A-LAW",
+        major="法学",
+        discipline_category="法学",
+    )
+    thesis_b_cs = _make_thesis(
+        db_session,
+        school_b,
+        college_b,
+        admin,
+        "FILT-B-CS",
+        major="计算机科学与技术",
+        discipline_category="工学",
+    )
+    thesis_b_law = _make_thesis(
+        db_session,
+        school_b,
+        college_b,
+        admin,
+        "FILT-B-LAW",
+        major="公共管理",
+        discipline_category="法学",
+    )
+    _make_thesis(
+        db_session,
+        school_c,
+        college_c,
+        admin,
+        "FILT-C-CS",
+        major="计算机科学与技术",
+        discipline_category="工学",
+    )
+    _make_thesis(
+        db_session,
+        school_a,
+        college_a,
+        admin,
+        "FILT-A-2027",
+        major="计算机科学与技术",
+        discipline_category="工学",
+        graduation_year=2027,
+    )
+    db_session.commit()
+
+    # 市州 + 高校代码 + 专业名称模糊过滤
+    rule_a = client.put(
+        "/api/v1/institute/sampling-rule",
+        headers=headers,
+        json={
+            "rule_name": "A 校计算机抽检",
+            "sample_ratio": 100,
+            "region_filter": "510100",
+            "school_filter": "SC-FILT-A",
+            "major_filter": "计算机",
+        },
+    )
+    assert rule_a.status_code == 200, rule_a.text
+    assert rule_a.json()["data"]["school_filter"] == "SC-FILT-A"
+    assert rule_a.json()["data"]["major_filter"] == "计算机"
+    first = client.post(
+        "/api/v1/institute/sampling-batches/generate",
+        headers=headers,
+        json={"graduation_year": 2026},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["total_candidates"] == 1
+    assert first.json()["data"]["sampled_count"] == 1
+    db_session.expire_all()
+    assert db_session.get(Thesis, thesis_a_cs.id).status == "SAMPLED"
+    for untouched in (thesis_a_law, thesis_b_cs, thesis_b_law):
+        assert db_session.get(Thesis, untouched.id).status == "SUBMITTED"
+
+    # 高校 ID 数值过滤 + 学科门类精确匹配（thesis_b_law 专业名不含“法学”）
+    rule_b = client.put(
+        "/api/v1/institute/sampling-rule",
+        headers=headers,
+        json={
+            "sample_ratio": 100,
+            "region_filter": "510100",
+            "school_filter": str(school_b.id),
+            "major_filter": "法学",
+        },
+    )
+    assert rule_b.status_code == 200, rule_b.text
+    assert rule_b.json()["data"]["id"] == rule_a.json()["data"]["id"]
+    assert rule_b.json()["data"]["rule_name"] == "A 校计算机抽检"
+    second = client.post(
+        "/api/v1/institute/sampling-batches/generate",
+        headers=headers,
+        json={"graduation_year": 2026},
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["data"]["total_candidates"] == 1
+    db_session.expire_all()
+    assert db_session.get(Thesis, thesis_b_law.id).status == "SAMPLED"
+    assert db_session.get(Thesis, thesis_a_law.id).status == "SUBMITTED"
+    assert db_session.get(Thesis, thesis_b_cs.id).status == "SUBMITTED"
+
+    # 显式 rule_id 使用指定（非活动）规则，且不改写当前生效规则
+    inactive_rule = SamplingRule(
+        rule_name="全量补抽规则",
+        sample_ratio=Decimal("100.00"),
+        is_active=False,
+        updated_by=admin.id,
+    )
+    db_session.add(inactive_rule)
+    db_session.commit()
+    third = client.post(
+        "/api/v1/institute/sampling-batches/generate",
+        headers=headers,
+        json={"graduation_year": 2026, "rule_id": inactive_rule.id},
+    )
+    assert third.status_code == 200, third.text
+    assert third.json()["data"]["total_candidates"] == 3  # a_law + b_cs + c_cs
+    assert third.json()["data"]["sampled_count"] == 3
+    current_rule = client.get("/api/v1/institute/sampling-rule", headers=headers)
+    assert current_rule.json()["data"]["id"] == rule_a.json()["data"]["id"]
+    assert current_rule.json()["data"]["school_filter"] == str(school_b.id)
+
+
+def test_batch_void_atomicity_not_found_and_outcome_filter_validation(
+    client: TestClient, db_session: Session
+) -> None:
+    headers, admin = _admin_headers(client, db_session)
+
+    missing_void = client.post(
+        "/api/v1/institute/sampling-batches/999999/void",
+        headers=headers,
+        json={"reason": "不存在批次"},
+    )
+    assert missing_void.status_code == 404
+    assert missing_void.json()["code"] == 40400
+    missing_close = client.post(
+        "/api/v1/institute/sampling-batches/999999/close",
+        headers=headers,
+        json={},
+    )
+    assert missing_close.status_code == 404
+    assert missing_close.json()["code"] == 40400
+
+    scu = db_session.scalar(select(School).where(School.school_code == "SC10610"))
+    assert scu is not None
+    college = db_session.scalar(select(College).where(College.school_id == scu.id))
+    assert college is not None
+    client.put(
+        "/api/v1/institute/sampling-rule",
+        headers=headers,
+        json={"sample_ratio": 50},
+    )
+    theses = [
+        _make_thesis(db_session, scu, college, admin, f"VOID-EDGE-{i}", status="SUBMITTED")
+        for i in range(2)
+    ]
+    db_session.commit()
+    generated = client.post(
+        "/api/v1/institute/sampling-batches/generate",
+        headers=headers,
+        json={"graduation_year": 2026},
+    )
+    assert generated.status_code == 200, generated.text
+    batch_id = generated.json()["data"]["batch_id"]
+    assert generated.json()["data"]["sampled_count"] == 1
+
+    bad_outcome = client.get(
+        f"/api/v1/institute/sampling-batches/{batch_id}/items?outcome=bogus",
+        headers=headers,
+    )
+    assert bad_outcome.status_code == 422
+    assert bad_outcome.json()["code"] == 42200
+
+    items = list(
+        db_session.scalars(
+            select(SamplingBatchItem).where(SamplingBatchItem.batch_id == batch_id)
+        )
+    )
+    sampled_item = next(item for item in items if item.outcome == "sampled")
+    not_sampled_item = next(item for item in items if item.outcome == "not_sampled")
+
+    # 抽中论文状态漂移（无派发记录）-> 40901；其余明细不得被部分回退
+    sampled_thesis = db_session.get(Thesis, sampled_item.thesis_id)
+    assert sampled_thesis is not None
+    sampled_thesis.status = "REVIEWING"
+    db_session.commit()
+    drift_sampled = client.post(
+        f"/api/v1/institute/sampling-batches/{batch_id}/void",
+        headers=headers,
+        json={"reason": "状态漂移"},
+    )
+    assert drift_sampled.status_code == 409
+    assert drift_sampled.json()["code"] == 40901
+    db_session.expire_all()
+    assert db_session.get(SamplingBatch, batch_id).status == "active"
+    assert db_session.get(Thesis, sampled_item.thesis_id).status == "REVIEWING"
+    assert db_session.get(Thesis, not_sampled_item.thesis_id).status == "NOT_SAMPLED"
+
+    # 恢复抽中论文后，未抽中论文状态漂移 -> 40901，且抽中论文保持 SAMPLED（无部分回退）
+    sampled_thesis = db_session.get(Thesis, sampled_item.thesis_id)
+    assert sampled_thesis is not None
+    sampled_thesis.status = "SAMPLED"
+    not_sampled_thesis = db_session.get(Thesis, not_sampled_item.thesis_id)
+    assert not_sampled_thesis is not None
+    not_sampled_thesis.status = "SUBMITTED"
+    db_session.commit()
+    drift_not_sampled = client.post(
+        f"/api/v1/institute/sampling-batches/{batch_id}/void",
+        headers=headers,
+        json={"reason": "未抽中论文状态漂移"},
+    )
+    assert drift_not_sampled.status_code == 409
+    assert drift_not_sampled.json()["code"] == 40901
+    db_session.expire_all()
+    assert db_session.get(SamplingBatch, batch_id).status == "active"
+    still_sampled = db_session.get(Thesis, sampled_item.thesis_id)
+    assert still_sampled is not None
+    assert still_sampled.status == "SAMPLED"
+    assert still_sampled.sampling_batch_id == batch_id
+
+    # 状态恢复后作废成功，抽中与未抽中论文一并回退 SUBMITTED
+    not_sampled_thesis = db_session.get(Thesis, not_sampled_item.thesis_id)
+    assert not_sampled_thesis is not None
+    not_sampled_thesis.status = "NOT_SAMPLED"
+    db_session.commit()
+    voided = client.post(
+        f"/api/v1/institute/sampling-batches/{batch_id}/void",
+        headers=headers,
+        json={"reason": "状态恢复后作废"},
+    )
+    assert voided.status_code == 200, voided.text
+    assert voided.json()["data"]["reverted_count"] == 2
+    db_session.expire_all()
+    for thesis in theses:
+        refreshed = db_session.get(Thesis, thesis.id)
+        assert refreshed is not None
+        assert refreshed.status == "SUBMITTED"
+        assert refreshed.sampling_batch_id is None
+
+
+def test_recheck_invalid_status_filter_and_reject_audit(
+    client: TestClient, db_session: Session
+) -> None:
+    headers, admin = _admin_headers(client, db_session)
+    bad_filter = client.get("/api/v1/institute/rechecks?status=bogus", headers=headers)
+    assert bad_filter.status_code == 422
+    assert bad_filter.json()["code"] == 42200
+
+    scu = db_session.scalar(select(School).where(School.school_code == "SC10610"))
+    assert scu is not None
+    college = db_session.scalar(select(College).where(College.school_id == scu.id))
+    assert college is not None
+    jwc = db_session.scalar(select(SysUser).where(SysUser.username == "jwc_scu"))
+    assert jwc is not None
+
+    reject_thesis = _make_thesis(
+        db_session,
+        scu,
+        college,
+        jwc,
+        "RCHK-REJ",
+        status=ThesisStatus.RECHECK_APPLIED.value,
+        feedback_version=1,
+        recheck_count=1,
+        review_type=ReviewType.INITIAL.value,
+        feedback_pushed=True,
+    )
+    pending_thesis = _make_thesis(
+        db_session,
+        scu,
+        college,
+        jwc,
+        "RCHK-PENDING",
+        status=ThesisStatus.RECHECK_APPLIED.value,
+        feedback_version=1,
+        recheck_count=1,
+        review_type=ReviewType.INITIAL.value,
+        feedback_pushed=True,
+    )
+    reject_recheck = RecheckRequest(
+        thesis_id=reject_thesis.id,
+        school_id=scu.id,
+        applicant_user_id=jwc.id,
+        reason="证据不足申请复审",
+        status="pending",
+    )
+    pending_recheck = RecheckRequest(
+        thesis_id=pending_thesis.id,
+        school_id=scu.id,
+        applicant_user_id=jwc.id,
+        reason="待审批复审",
+        status="pending",
+    )
+    db_session.add_all([reject_recheck, pending_recheck])
+    db_session.commit()
+
+    rejected = client.post(
+        f"/api/v1/institute/rechecks/{reject_recheck.id}/decide",
+        headers=headers,
+        json={"decision": "rejected", "decision_comment": "证据不足"},
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["data"]["thesis_status"] == "FAILED"
+    assert rejected.json()["data"]["recheck_count"] == 1
+
+    decide_audit = db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "recheck_decide",
+            AuditLog.resource_id == str(reject_recheck.id),
+        )
+    )
+    assert decide_audit is not None
+    decide_detail = json.loads(decide_audit.detail_json)
+    assert decide_detail["decision"] == "rejected"
+    assert decide_detail["thesis_status"] == "FAILED"
+    assert decide_detail["review_type"] == "initial"
+    assert decide_detail["feedback_version"] == 1
+    assert decide_detail["recheck_count"] == 1
+
+    transition_audit = db_session.scalar(
+        select(AuditLog)
+        .where(
+            AuditLog.action == "thesis_status_transition",
+            AuditLog.resource_id == str(reject_thesis.id),
+        )
+        .order_by(AuditLog.id.desc())
+    )
+    assert transition_audit is not None
+    transition_detail = json.loads(transition_audit.detail_json)
+    assert transition_detail["from_status"] == "RECHECK_APPLIED"
+    assert transition_detail["to_status"] == "FAILED"
+
+    # 列表筛选、关键词与分页
+    rejected_list = client.get(
+        "/api/v1/institute/rechecks?status=rejected", headers=headers
+    )
+    assert rejected_list.status_code == 200
+    assert rejected_list.json()["data"]["total"] == 1
+    assert rejected_list.json()["data"]["items"][0]["id"] == reject_recheck.id
+
+    pending_list = client.get(
+        "/api/v1/institute/rechecks?status=pending", headers=headers
+    )
+    assert pending_list.status_code == 200
+    assert pending_list.json()["data"]["total"] == 1
+    assert pending_list.json()["data"]["items"][0]["id"] == pending_recheck.id
+
+    keyword_list = client.get(
+        "/api/v1/institute/rechecks?keyword=RCHK-REJ", headers=headers
+    )
+    assert keyword_list.status_code == 200
+    assert keyword_list.json()["data"]["total"] == 1
+    assert keyword_list.json()["data"]["items"][0]["id"] == reject_recheck.id
+
+    page_one = client.get(
+        "/api/v1/institute/rechecks?page=1&page_size=1", headers=headers
+    )
+    page_two = client.get(
+        "/api/v1/institute/rechecks?page=2&page_size=1", headers=headers
+    )
+    assert page_one.status_code == 200 and page_two.status_code == 200
+    assert page_one.json()["data"]["total"] == 2
+    assert len(page_one.json()["data"]["items"]) == 1
+    assert len(page_two.json()["data"]["items"]) == 1
+    assert page_one.json()["data"]["items"][0]["id"] != page_two.json()["data"]["items"][0]["id"]
+
+
+def test_dashboard_anonymous_uv_ranking_cap_and_recent_batches_limit(
+    client: TestClient, db_session: Session
+) -> None:
+    admin = SysUser(
+        username="dash_edge_admin",
+        password_hash=hash_password(DEFAULT_DEV_PASSWORD),
+        role=UserRole.INSTITUTE_ADMIN.value,
+        real_name="大屏边界管理员",
+        must_change_password=False,
+        is_first_login=False,
+        status=1,
+    )
+    db_session.add(admin)
+    db_session.commit()
+    headers = _headers(_login(client, "dash_edge_admin").json()["data"]["access_token"])
+    for log in db_session.scalars(select(AccessLog)):
+        db_session.delete(log)
+    db_session.commit()
+
+    now = utcnow()
+    db_session.add_all(
+        [
+            AccessLog(
+                user_id=None,
+                role="anonymous",
+                event_type="workspace_open",
+                path="/login",
+                ip_hash=hmac_index("10.9.9.1"),
+                created_at=now,
+                updated_at=now,
+            ),
+            AccessLog(
+                user_id=None,
+                role="anonymous",
+                event_type="workspace_open",
+                path="/login",
+                ip_hash=hmac_index("10.9.9.1"),
+                created_at=now,
+                updated_at=now,
+            ),
+            AccessLog(
+                user_id=None,
+                role="anonymous",
+                event_type="workspace_open",
+                path="/login",
+                ip_hash=hmac_index("10.9.9.2"),
+                created_at=now,
+                updated_at=now,
+            ),
+            AccessLog(
+                user_id=admin.id,
+                role=UserRole.INSTITUTE_ADMIN.value,
+                event_type="login",
+                path="/api/v1/auth/login",
+                ip_hash=hmac_index("10.9.9.3"),
+                created_at=now,
+                updated_at=now,
+            ),
+        ]
+    )
+
+    # 12 所高校各 1 篇论文 -> 高校排行 Top10 截断且按 (count, sampled_count, school_id) 稳定排序
+    school_records = [
+        _make_org(db_session, f"SC-CAP-{index:02d}") for index in range(12)
+    ]
+    for index, (school, college) in enumerate(school_records):
+        _make_thesis(
+            db_session,
+            school,
+            college,
+            admin,
+            f"CAP-{index:02d}",
+            status="SUBMITTED",
+        )
+
+    # 6 个批次 -> 最近批次仅返回最新 5 条
+    rule = SamplingRule(
+        rule_name="大屏边界规则",
+        sample_ratio=Decimal("10.00"),
+        is_active=True,
+        updated_by=admin.id,
+    )
+    db_session.add(rule)
+    db_session.flush()
+    for index in range(6):
+        created_at = now + timedelta(minutes=index)
+        db_session.add(
+            SamplingBatch(
+                batch_code=f"SB-CAP-{index}",
+                rule_id=rule.id,
+                sample_ratio=Decimal("10.00"),
+                filter_snapshot_json="{}",
+                total_candidates=1,
+                sampled_count=1,
+                graduation_year=2026,
+                status="active",
+                created_by=admin.id,
+                created_at=created_at,
+                updated_at=created_at,
+            )
+        )
+    db_session.commit()
+
+    resp = client.get(
+        "/api/v1/institute/dashboard/overview?graduation_year=2026",
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+
+    traffic = data["traffic_stats"]
+    assert traffic["pv"] == 4
+    assert traffic["uv"] == 3  # 匿名 IP1 + 匿名 IP2 + 登录管理员
+    assert traffic["login_count"] == 1
+    assert traffic["workspace_open_count"] == 3
+    assert sum(item["pv"] for item in traffic["by_hour"]) == 4
+    by_day_latest = traffic["by_day"][-1]
+    assert by_day_latest["pv"] == 4
+    assert by_day_latest["uv"] == 3
+    by_event = {item["event_type"]: item["pv"] for item in traffic["by_event"]}
+    assert by_event == {"login": 1, "workspace_open": 3}
+
+    ranking = data["school_ranking"]
+    assert len(ranking) == 10
+    expected_ids = sorted(school.id for school, _ in school_records)[:10]
+    assert [item["school_id"] for item in ranking] == expected_ids
+    assert data["kpi"]["school_count"] == 12
+    assert data["kpi"]["total_theses"] == 12
+
+    recent = data["recent_batches"]
+    assert len(recent) == 5
+    assert [item["batch_code"] for item in recent] == [
+        "SB-CAP-5",
+        "SB-CAP-4",
+        "SB-CAP-3",
+        "SB-CAP-2",
+        "SB-CAP-1",
+    ]
