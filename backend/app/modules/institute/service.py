@@ -973,15 +973,20 @@ def update_rubric(
         raise _validation_error("适用学科门类不能为空")
     max_score, pass_score, thresholds = _validate_rubric_payload(req)
     thresholds_json = _thresholds_to_json(thresholds)
+    # 未显式提交 is_default 时继承旧版默认标记，避免编辑模板时无意丢失默认模板
+    is_default_explicit = "is_default" in req.model_fields_set
+    effective_is_default = (
+        bool(req.is_default) if is_default_explicit else bool(rubric.is_default)
+    )
 
     if _rubric_is_referenced(db, rubric.id):
         new_version = _next_rubric_version(db, rubric)
-        if req.is_default:
-            _clear_other_defaults(db, discipline_category, exclude_id=rubric.id)
         old_id = rubric.id
+        old_version = int(rubric.version or 1)
         rubric.status = 0
         rubric.is_default = False
         db.add(rubric)
+        # 克隆出的新版本一律默认生效（status=1），不继承旧版停用状态或表单残留的 status=0
         new_rubric = ReviewRubric(
             rubric_name=rubric_name,
             discipline_category=discipline_category,
@@ -991,8 +996,8 @@ def update_rubric(
             grade_thresholds_json=thresholds_json,
             version=new_version,
             parent_rubric_id=old_id,
-            is_default=bool(req.is_default),
-            status=req.status if req.status is not None else 1,
+            is_default=effective_is_default,
+            status=1,
             created_by=operator.id,
         )
         db.add(new_rubric)
@@ -1008,7 +1013,7 @@ def update_rubric(
             str(new_rubric.id),
             {
                 "old_rubric_id": old_id,
-                "old_version": int(rubric.version or 1),
+                "old_version": old_version,
                 "new_version": new_version,
                 "pass_score": float(pass_score),
             },
@@ -1017,14 +1022,14 @@ def update_rubric(
         db.commit()
         return _serialize_rubric(db, new_rubric)
 
-    if req.is_default:
+    if effective_is_default:
         _clear_other_defaults(db, discipline_category, exclude_id=rubric.id)
     rubric.rubric_name = rubric_name
     rubric.discipline_category = discipline_category
     rubric.max_score = max_score
     rubric.pass_score = pass_score
     rubric.grade_thresholds_json = thresholds_json
-    rubric.is_default = bool(req.is_default)
+    rubric.is_default = effective_is_default
     if req.status is not None:
         rubric.status = req.status
     db.add(rubric)
@@ -1194,14 +1199,14 @@ def generate_sampling_batch(
     request: Any = None,
 ) -> dict[str, Any]:
     rule: SamplingRule | None = None
-    if req.rule_id is not None:
+    if req.rule_id is None or req.rule_id <= 0:
+        rule = _active_rule(db)
+        if rule is None:
+            raise BadRequestError("请先保存抽检规则")
+    else:
         rule = db.get(SamplingRule, req.rule_id)
         if rule is None:
             raise NotFoundError("抽检规则不存在")
-    else:
-        rule = _active_rule(db)
-        if rule is None:
-            raise BadRequestError("当前尚无生效抽检规则，请先配置抽检规则")
     ratio = _dec(rule.sample_ratio, "sample_ratio")
 
     filters: list[Any] = [
@@ -1477,7 +1482,9 @@ def void_sampling_batch(
     reason: str,
     request: Any = None,
 ) -> dict[str, Any]:
-    batch = db.get(SamplingBatch, batch_id)
+    batch = db.scalar(
+        select(SamplingBatch).where(SamplingBatch.id == batch_id).with_for_update()
+    )
     if batch is None:
         raise NotFoundError("抽检批次不存在")
     if batch.status != BatchStatus.ACTIVE.value:
@@ -1570,7 +1577,9 @@ def close_sampling_batch(
     batch_id: int,
     request: Any = None,
 ) -> dict[str, Any]:
-    batch = db.get(SamplingBatch, batch_id)
+    batch = db.scalar(
+        select(SamplingBatch).where(SamplingBatch.id == batch_id).with_for_update()
+    )
     if batch is None:
         raise NotFoundError("抽检批次不存在")
     if batch.status != BatchStatus.ACTIVE.value:
@@ -1772,7 +1781,13 @@ def decide_recheck(
     req: RecheckDecideRequest,
     request: Any = None,
 ) -> dict[str, Any]:
-    recheck = db.get(RecheckRequest, recheck_id)
+    # 固定锁顺序：先锁 recheck_requests 行再校验 pending 状态，最后锁 theses 行，
+    # 避免并发双审批与论文锁交叉死锁
+    recheck = db.scalar(
+        select(RecheckRequest)
+        .where(RecheckRequest.id == recheck_id)
+        .with_for_update()
+    )
     if recheck is None:
         raise NotFoundError("复审申请不存在")
     if recheck.status != "pending":

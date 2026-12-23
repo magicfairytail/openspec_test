@@ -2924,3 +2924,364 @@ def test_dashboard_anonymous_uv_ranking_cap_and_recent_batches_limit(
         "SB-CAP-2",
         "SB-CAP-1",
     ]
+
+
+# ---------------- 修订回归：Reviewer 重要项与并发锁 ----------------
+
+
+def _for_update_tables(statements: list[object]) -> list[str]:
+    """按执行顺序提取带 FOR UPDATE 的 SELECT 目标表名（用于验证固定锁顺序）。"""
+    tables: list[str] = []
+    for stmt in statements:
+        if getattr(stmt, "_for_update_arg", None) is None:
+            continue
+        for desc in getattr(stmt, "column_descriptions", []):
+            entity = desc.get("entity")
+            if entity is not None and hasattr(entity, "__tablename__"):
+                tables.append(entity.__tablename__)
+                break
+    return tables
+
+
+def test_rubric_clone_inherits_default_and_forces_active_version(
+    client: TestClient, db_session: Session
+) -> None:
+    headers, admin = _admin_headers(client, db_session)
+    school, college = _make_org(db_session, "SC-RUBRIC-FIX")
+    thesis = _make_thesis(db_session, school, college, admin, "RUBRIC-FIX-REF", status="SAMPLED")
+    expert = db_session.scalar(select(SysUser).where(SysUser.username == "expert_01"))
+    assert expert is not None
+
+    def _reference(rubric_id: int, round_no: int) -> None:
+        db_session.add(
+            ReviewAssignment(
+                thesis_id=thesis.id,
+                expert_user_id=expert.id,
+                assigned_by=admin.id,
+                round_no=round_no,
+                status="pending",
+                rubric_id=rubric_id,
+            )
+        )
+        db_session.commit()
+
+    # 1) 初始默认模板（被引用）：更新时省略 is_default 应继承旧版 True，新版本默认生效 status=1
+    created = client.post(
+        "/api/v1/institute/rubrics",
+        headers=headers,
+        json=_rubric_payload(
+            rubric_name="默认继承模板",
+            discipline_category="教育学",
+            is_default=True,
+        ),
+    )
+    assert created.status_code == 200, created.text
+    v1_id = created.json()["data"]["id"]
+    _reference(v1_id, 1)
+
+    payload_omit_default = _rubric_payload(
+        rubric_name="默认继承模板",
+        discipline_category="教育学",
+        pass_score=65,
+        grade_thresholds_json={"A": 90, "B": 75, "C": 65, "D": 0},
+    )
+    payload_omit_default.pop("is_default", None)
+    payload_omit_default.pop("status", None)
+    v2_resp = client.put(
+        f"/api/v1/institute/rubrics/{v1_id}",
+        headers=headers,
+        json=payload_omit_default,
+    )
+    assert v2_resp.status_code == 200, v2_resp.text
+    v2 = v2_resp.json()["data"]
+    assert v2["id"] != v1_id
+    assert v2["version"] == 2
+    assert v2["parent_rubric_id"] == v1_id
+    assert v2["is_default"] is True
+    assert v2["status"] == 1
+    assert v2["pass_score"] == 65.0
+    db_session.expire_all()
+    old_v1 = db_session.get(ReviewRubric, v1_id)
+    assert old_v1 is not None
+    assert old_v1.status == 0
+    assert old_v1.is_default is False
+    assert old_v1.pass_score == Decimal("60.00")
+
+    # 2) 旧版停用后编辑（模拟前端残留提交 status=0 且省略 is_default）：
+    #    克隆新版本仍强制 status=1 生效，并继承 v2 的默认标记
+    _reference(v2["id"], 2)
+    payload_stale_status = _rubric_payload(
+        rubric_name="默认继承模板 v3",
+        discipline_category="教育学",
+        pass_score=66,
+        grade_thresholds_json={"A": 90, "B": 75, "C": 66, "D": 0},
+        status=0,
+    )
+    payload_stale_status.pop("is_default", None)
+    v3_resp = client.put(
+        f"/api/v1/institute/rubrics/{v2['id']}",
+        headers=headers,
+        json=payload_stale_status,
+    )
+    assert v3_resp.status_code == 200, v3_resp.text
+    v3 = v3_resp.json()["data"]
+    assert v3["id"] not in (v1_id, v2["id"])
+    assert v3["version"] == 3
+    assert v3["parent_rubric_id"] == v2["id"]
+    assert v3["status"] == 1
+    assert v3["is_default"] is True
+    assert v3["pass_score"] == 66.0
+    db_session.expire_all()
+    old_v2 = db_session.get(ReviewRubric, v2["id"])
+    assert old_v2 is not None
+    assert old_v2.status == 0
+    assert old_v2.is_default is False
+    assert old_v2.pass_score == Decimal("65.00")
+
+    # 3) 显式提交 is_default=False 时应尊重显式值，不再继承默认标记
+    _reference(v3["id"], 3)
+    v4_resp = client.put(
+        f"/api/v1/institute/rubrics/{v3['id']}",
+        headers=headers,
+        json=_rubric_payload(
+            rubric_name="默认继承模板 v4",
+            discipline_category="教育学",
+            is_default=False,
+        ),
+    )
+    assert v4_resp.status_code == 200, v4_resp.text
+    v4 = v4_resp.json()["data"]
+    assert v4["version"] == 4
+    assert v4["is_default"] is False
+    assert v4["status"] == 1
+    db_session.expire_all()
+    old_v3 = db_session.get(ReviewRubric, v3["id"])
+    assert old_v3 is not None
+    assert old_v3.status == 0
+    assert old_v3.is_default is False
+
+
+def test_sampling_generate_rule_id_zero_or_negative_requires_saved_rule(
+    client: TestClient, db_session: Session
+) -> None:
+    headers, admin = _admin_headers(client, db_session)
+    scu = db_session.scalar(select(School).where(School.school_code == "SC10610"))
+    assert scu is not None
+    college = db_session.scalar(select(College).where(College.school_id == scu.id))
+    assert college is not None
+
+    # 无生效规则：省略 rule_id、rule_id=0、rule_id<0 统一明确 40000「请先保存抽检规则」
+    for body in (
+        {"graduation_year": 2026},
+        {"graduation_year": 2026, "rule_id": 0},
+        {"graduation_year": 2026, "rule_id": -1},
+    ):
+        resp = client.post(
+            "/api/v1/institute/sampling-batches/generate",
+            headers=headers,
+            json=body,
+        )
+        assert resp.status_code == 400, (body, resp.text)
+        assert resp.json()["code"] == 40000
+        assert resp.json()["message"] == "请先保存抽检规则"
+
+    # 显式正整数但不存在仍为 40400
+    missing = client.post(
+        "/api/v1/institute/sampling-batches/generate",
+        headers=headers,
+        json={"graduation_year": 2026, "rule_id": 999999},
+    )
+    assert missing.status_code == 404
+    assert missing.json()["code"] == 40400
+
+    # 保存生效规则后，rule_id=0 视为使用当前生效规则
+    saved = client.put(
+        "/api/v1/institute/sampling-rule",
+        headers=headers,
+        json={"sample_ratio": 100},
+    )
+    assert saved.status_code == 200, saved.text
+    active_rule_id = saved.json()["data"]["id"]
+    _make_thesis(db_session, scu, college, admin, "RULE-ZERO-1", status="SUBMITTED")
+    db_session.commit()
+
+    generated = client.post(
+        "/api/v1/institute/sampling-batches/generate",
+        headers=headers,
+        json={"graduation_year": 2026, "rule_id": 0},
+    )
+    assert generated.status_code == 200, generated.text
+    batch = db_session.get(SamplingBatch, generated.json()["data"]["batch_id"])
+    assert batch is not None
+    assert batch.rule_id == active_rule_id
+
+
+def test_decide_recheck_locks_request_row_before_thesis(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, admin = _admin_headers(client, db_session)
+    scu = db_session.scalar(select(School).where(School.school_code == "SC10610"))
+    assert scu is not None
+    college = db_session.scalar(select(College).where(College.school_id == scu.id))
+    assert college is not None
+    jwc = db_session.scalar(select(SysUser).where(SysUser.username == "jwc_scu"))
+    assert jwc is not None
+
+    thesis = _make_thesis(
+        db_session,
+        scu,
+        college,
+        jwc,
+        "LOCK-RECHECK-1",
+        status=ThesisStatus.RECHECK_APPLIED.value,
+        feedback_version=1,
+        recheck_count=1,
+    )
+    recheck = RecheckRequest(
+        thesis_id=thesis.id,
+        school_id=scu.id,
+        applicant_user_id=jwc.id,
+        reason="并发锁顺序验证",
+        status="pending",
+    )
+    db_session.add(recheck)
+    db_session.commit()
+
+    seen: list[object] = []
+    original_scalar = db_session.scalar
+
+    def _spy_scalar(stmt, *args, **kwargs):
+        seen.append(stmt)
+        return original_scalar(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "scalar", _spy_scalar)
+
+    approved = client.post(
+        f"/api/v1/institute/rechecks/{recheck.id}/decide",
+        headers=headers,
+        json={"decision": "approved", "decision_comment": "同意复审"},
+    )
+    assert approved.status_code == 200, approved.text
+
+    lock_tables = _for_update_tables(seen)
+    # 固定锁顺序：先 FOR UPDATE 锁 recheck_requests，再锁 theses
+    assert lock_tables[:2] == ["recheck_requests", "theses"], lock_tables
+    # 状态校验前必须已经持有复审单行锁
+    recheck_stmt_index = next(
+        index
+        for index, stmt in enumerate(seen)
+        if getattr(stmt, "_for_update_arg", None) is not None
+        and any(
+            (desc.get("entity") is not None and getattr(desc["entity"], "__tablename__", "") == "recheck_requests")
+            for desc in getattr(stmt, "column_descriptions", [])
+        )
+    )
+    thesis_lock_index = next(
+        index
+        for index, stmt in enumerate(seen)
+        if getattr(stmt, "_for_update_arg", None) is not None
+        and any(
+            (desc.get("entity") is not None and getattr(desc["entity"], "__tablename__", "") == "theses")
+            for desc in getattr(stmt, "column_descriptions", [])
+        )
+    )
+    assert recheck_stmt_index < thesis_lock_index
+
+    # 已审批后再次提交：后续读取到非 pending 状态并返回 40901
+    repeat = client.post(
+        f"/api/v1/institute/rechecks/{recheck.id}/decide",
+        headers=headers,
+        json={"decision": "rejected", "decision_comment": "重复审批"},
+    )
+    assert repeat.status_code == 409
+    assert repeat.json()["code"] == 40901
+
+
+def test_batch_void_and_close_lock_batch_row_for_update(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, admin = _admin_headers(client, db_session)
+    scu = db_session.scalar(select(School).where(School.school_code == "SC10610"))
+    assert scu is not None
+    college = db_session.scalar(select(College).where(College.school_id == scu.id))
+    assert college is not None
+    client.put(
+        "/api/v1/institute/sampling-rule",
+        headers=headers,
+        json={"sample_ratio": 100},
+    )
+
+    # 批次 1：作废路径锁 sampling_batches 行
+    _make_thesis(db_session, scu, college, admin, "LOCK-VOID-1", status="SUBMITTED")
+    db_session.commit()
+    generated = client.post(
+        "/api/v1/institute/sampling-batches/generate",
+        headers=headers,
+        json={"graduation_year": 2026},
+    )
+    assert generated.status_code == 200, generated.text
+    batch1_id = generated.json()["data"]["batch_id"]
+
+    seen_void: list[object] = []
+    original_scalar_void = db_session.scalar
+    original_scalars_void = db_session.scalars
+
+    def _spy_void_scalar(stmt, *args, **kwargs):
+        seen_void.append(stmt)
+        return original_scalar_void(stmt, *args, **kwargs)
+
+    def _spy_void_scalars(stmt, *args, **kwargs):
+        seen_void.append(stmt)
+        return original_scalars_void(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "scalar", _spy_void_scalar)
+    monkeypatch.setattr(db_session, "scalars", _spy_void_scalars)
+    voided = client.post(
+        f"/api/v1/institute/sampling-batches/{batch1_id}/void",
+        headers=headers,
+        json={"reason": "锁顺序回归"},
+    )
+    assert voided.status_code == 200, voided.text
+    void_lock_tables = _for_update_tables(seen_void)
+    assert void_lock_tables[:2] == ["sampling_batches", "theses"], void_lock_tables
+
+    # 批次 2：结批路径锁 sampling_batches 行
+    monkeypatch.setattr(db_session, "scalar", original_scalar_void)
+    monkeypatch.setattr(db_session, "scalars", original_scalars_void)
+    _make_thesis(db_session, scu, college, admin, "LOCK-CLOSE-1", status="SUBMITTED")
+    db_session.commit()
+    generated2 = client.post(
+        "/api/v1/institute/sampling-batches/generate",
+        headers=headers,
+        json={"graduation_year": 2026},
+    )
+    assert generated2.status_code == 200, generated2.text
+    batch2_id = generated2.json()["data"]["batch_id"]
+    for item in db_session.scalars(
+        select(SamplingBatchItem).where(SamplingBatchItem.batch_id == batch2_id)
+    ):
+        thesis_row = db_session.get(Thesis, item.thesis_id)
+        assert thesis_row is not None
+        thesis_row.status = "PASSED"
+    db_session.commit()
+
+    seen_close: list[object] = []
+
+    def _spy_close_scalar(stmt, *args, **kwargs):
+        seen_close.append(stmt)
+        return original_scalar_void(stmt, *args, **kwargs)
+
+    def _spy_close_scalars(stmt, *args, **kwargs):
+        seen_close.append(stmt)
+        return original_scalars_void(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "scalar", _spy_close_scalar)
+    monkeypatch.setattr(db_session, "scalars", _spy_close_scalars)
+    closed = client.post(
+        f"/api/v1/institute/sampling-batches/{batch2_id}/close",
+        headers=headers,
+        json={},
+    )
+    assert closed.status_code == 200, closed.text
+    close_lock_tables = _for_update_tables(seen_close)
+    assert close_lock_tables[:2] == ["sampling_batches", "theses"], close_lock_tables
