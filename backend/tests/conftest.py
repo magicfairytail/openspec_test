@@ -16,6 +16,7 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app
 import app.models  # noqa: F401
+from db_safety import validate_test_database_url
 
 # 默认使用 SQLite 临时文件；CI 设置 TEST_DATABASE_URL（MySQL 8.0）时切换为真实 MySQL。
 MYSQL_TEST_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
@@ -26,9 +27,9 @@ def _mysql_engine() -> Generator[Engine | None, None, None]:
     if not MYSQL_TEST_URL:
         yield None
         return
-    if not MYSQL_TEST_URL.startswith(("mysql://", "mysql+pymysql://")):
-        raise RuntimeError("TEST_DATABASE_URL 仅支持 MySQL 连接串（mysql+pymysql://...）")
-    engine = create_engine(MYSQL_TEST_URL, pool_pre_ping=True, pool_recycle=1800)
+    # fail-closed：必须先通过目标测试库校验，之后才允许创建引擎 / drop_all。
+    safe_url = validate_test_database_url(MYSQL_TEST_URL)
+    engine = create_engine(safe_url, pool_pre_ping=True, pool_recycle=1800)
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     try:
@@ -38,6 +39,8 @@ def _mysql_engine() -> Generator[Engine | None, None, None]:
 
 
 def _truncate_mysql_tables(engine: Engine) -> None:
+    # 二次防线：任何 TRUNCATE 之前再次确认目标仍是合法测试库，校验失败则不执行任何语句。
+    validate_test_database_url(engine.url)
     with engine.begin() as conn:
         conn.exec_driver_sql("SET FOREIGN_KEY_CHECKS=0")
         for table in Base.metadata.sorted_tables:
