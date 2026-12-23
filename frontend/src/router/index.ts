@@ -17,6 +17,12 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true, title: '找回密码' },
   },
   {
+    path: '/force-change-password',
+    name: 'ForceChangePassword',
+    component: () => import('@/views/auth/ForceChangePasswordView.vue'),
+    meta: { title: '首次修改密码', allowForceChangePassword: true, allowFirstLogin: true },
+  },
+  {
     path: '/403',
     name: 'Forbidden',
     component: () => import('@/views/common/ForbiddenView.vue'),

@@ -8,9 +8,12 @@ from pydantic import BaseModel, Field
 
 from app.core.enums import UserRole
 
+# RFC 5321 邮箱上限 254 字符
+MAX_EMAIL_LENGTH = 254
+
 
 class LoginRequest(BaseModel):
-    account: str = Field(..., min_length=1, max_length=128, description="手机号/邮箱/昵称")
+    account: str = Field(..., min_length=1, max_length=MAX_EMAIL_LENGTH, description="手机号/邮箱/昵称")
     password: str = Field(..., min_length=1, max_length=128)
     remember_me: bool = False
 
@@ -31,12 +34,12 @@ class PasswordStrengthRequest(BaseModel):
 
 class ForgotPasswordSendCodeRequest(BaseModel):
     channel: Literal["sms", "email"]
-    target: str = Field(..., min_length=3, max_length=128)
+    target: str = Field(..., min_length=3, max_length=MAX_EMAIL_LENGTH)
 
 
 class ForgotPasswordResetRequest(BaseModel):
     channel: Literal["sms", "email"]
-    target: str = Field(..., min_length=3, max_length=128)
+    target: str = Field(..., min_length=3, max_length=MAX_EMAIL_LENGTH)
     code: str = Field(..., min_length=4, max_length=16)
     new_password: str = Field(..., min_length=1, max_length=128)
     confirm_password: str = Field(..., min_length=1, max_length=128)
@@ -52,6 +55,7 @@ class UserContextResponse(BaseModel):
     college_id: int | None
     college_name: str | None
     phone_masked: str | None
-    email: str | None
+    email_masked: str | None
     is_first_login: bool
-    onboarding_required_type: Literal["school_profile", "expert_profile_and_password"] | None
+    must_change_password: bool
+    onboarding_required_type: Literal["change_password", "school_profile", "expert_onboarding"] | None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import subprocess
 import sys
 import zipfile
@@ -175,6 +176,7 @@ def test_baseline_schema_has_all_18_tables_and_enforces_constraints(db_session: 
         "verification_codes",
         "sampling_rules",
         "sampling_batches",
+        "sampling_batch_items",
         "theses",
         "thesis_files",
         "review_rubrics",
@@ -186,6 +188,8 @@ def test_baseline_schema_has_all_18_tables_and_enforces_constraints(db_session: 
         "recheck_requests",
         "rectification_records",
         "audit_logs",
+        "notifications",
+        "access_logs",
     }
     assert expected_tables == set(Base.metadata.tables.keys())
 
@@ -277,7 +281,12 @@ def test_local_storage_upload_validation_and_zip_download(tmp_path: Path) -> Non
 
     # 合法 PDF 与附件上传
     main_meta = storage.save("毕业论文终稿.pdf", b"%PDF-1.4 sample content", "application/pdf")
-    att_meta = storage.save("实验数据附件.zip", b"PK\x03\x04dummy", "application/zip")
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w") as _zf:
+        _zf.writestr("data.txt", b"ok")
+    att_meta = storage.save(
+        "实验数据附件.zip", zip_buf.getvalue(), "application/zip", sensitive_keywords=["张三"]
+    )
     assert main_meta.object_key.endswith(".pdf")
     assert len(main_meta.sha256) == 64
 

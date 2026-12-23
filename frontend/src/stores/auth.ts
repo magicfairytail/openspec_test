@@ -1,6 +1,11 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { authApi, type LoginPayload } from '@/api/auth'
+import {
+  authApi,
+  type ChangePasswordPayload,
+  type ChangePasswordResult,
+  type LoginPayload,
+} from '@/api/auth'
 import { ROLE_DEFAULT_HOME, UserRole, type UserContext } from '@/types/enums'
 
 const ACCESS_TOKEN_KEY = 'sc_thesis_access_token'
@@ -19,12 +24,20 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => Boolean(accessToken.value || refreshToken.value))
   const userRole = computed<UserRole | null>(() => user.value?.role ?? null)
+  const mustChangePassword = computed(() => {
+    const current = user.value
+    if (!current) return false
+    return Boolean(current.must_change_password) || current.onboarding_required_type === 'change_password'
+  })
   const defaultHomePath = computed(() => {
     if (!user.value) return '/login'
+    if (mustChangePassword.value) {
+      return '/force-change-password'
+    }
     if (user.value.onboarding_required_type === 'school_profile') {
       return '/academic-affairs/school-info'
     }
-    if (user.value.onboarding_required_type === 'expert_profile_and_password') {
+    if (user.value.onboarding_required_type === 'expert_onboarding') {
       return '/expert/profile'
     }
     return ROLE_DEFAULT_HOME[user.value.role]
@@ -86,6 +99,13 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function changePassword(payload: ChangePasswordPayload): Promise<ChangePasswordResult> {
+    const result = await authApi.changePassword(payload)
+    // 修改密码成功后服务端会使旧令牌失效，前端同步清理会话并引导重新登录
+    clearSession()
+    return result
+  }
+
   async function logout(): Promise<void> {
     try {
       if (accessToken.value) {
@@ -111,11 +131,13 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     isAuthenticated,
     userRole,
+    mustChangePassword,
     defaultHomePath,
     setTokens,
     setUser,
     login,
     restoreSession,
+    changePassword,
     logout,
     clearSession,
   }

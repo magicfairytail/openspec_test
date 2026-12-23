@@ -21,6 +21,16 @@ export interface PasswordStrengthResult {
   hints: string[]
 }
 
+export interface ChangePasswordPayload {
+  old_password: string
+  new_password: string
+  confirm_password: string
+}
+
+export interface ChangePasswordResult {
+  relogin_required: boolean
+}
+
 export const authApi = {
   login(payload: LoginPayload): Promise<LoginResult> {
     return http.post<LoginResult>('/auth/login', payload)
@@ -39,12 +49,8 @@ export const authApi = {
   checkPasswordStrength(password: string): Promise<PasswordStrengthResult> {
     return http.post<PasswordStrengthResult>('/auth/password/strength', { password })
   },
-  changePassword(payload: {
-    old_password: string
-    new_password: string
-    confirm_password: string
-  }): Promise<{ relogin_required: boolean }> {
-    return http.post<{ relogin_required: boolean }>('/auth/change-password', payload)
+  changePassword(payload: ChangePasswordPayload): Promise<ChangePasswordResult> {
+    return http.post<ChangePasswordResult>('/auth/change-password', payload)
   },
   sendForgotPasswordCode(payload: {
     channel: 'sms' | 'email'

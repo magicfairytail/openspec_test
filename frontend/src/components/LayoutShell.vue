@@ -1,14 +1,49 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter, type RouteRecordRaw } from 'vue-router'
 import { SwitchButton } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { USER_ROLE_LABELS, type UserRole } from '@/types/enums'
 import { allDomainRoutes } from '@/router/modules'
+import NotificationBell from '@/components/NotificationBell.vue'
+import { reportDashboardOpen, reportWorkspaceOpen } from '@/utils/accessLog'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+
+const DASHBOARD_ROUTE_NAME = 'InstituteDashboard'
+const DASHBOARD_PATH_PREFIX = '/institute/dashboard'
+
+function isDashboardRoute(path: string, routeName: string | symbol | null | undefined): boolean {
+  return (
+    routeName === DASHBOARD_ROUTE_NAME ||
+    path === DASHBOARD_PATH_PREFIX ||
+    path.startsWith(`${DASHBOARD_PATH_PREFIX}/`)
+  )
+}
+
+let onDashboard = false
+
+function trackDashboardOpen(path: string, routeName: string | symbol | null | undefined): void {
+  const nextOnDashboard = isDashboardRoute(path, routeName)
+  if (nextOnDashboard && !onDashboard) {
+    reportDashboardOpen(path)
+  }
+  onDashboard = nextOnDashboard
+}
+
+onMounted(() => {
+  reportWorkspaceOpen(route.path, authStore.accessToken)
+  trackDashboardOpen(route.path, route.name)
+})
+
+watch(
+  () => route.path,
+  (path) => {
+    trackDashboardOpen(path, route.name)
+  },
+)
 
 interface MenuItem {
   path: string
@@ -74,6 +109,7 @@ async function handleLogout() {
     <header class="shell-header">
       <div class="shell-brand">{{ systemTitle }}</div>
       <div class="shell-actions">
+        <NotificationBell />
         <span v-if="identitySummary" class="shell-user">{{ identitySummary }}</span>
         <el-button link class="logout-btn" @click="handleLogout">
           <span>退出登录</span>

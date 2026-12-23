@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Generator
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.base import Base
@@ -15,9 +17,48 @@ from app.db.session import get_db
 from app.main import create_app
 import app.models  # noqa: F401
 
+# 默认使用 SQLite 临时文件；CI 设置 TEST_DATABASE_URL（MySQL 8.0）时切换为真实 MySQL。
+MYSQL_TEST_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
+
+
+@pytest.fixture(scope="session")
+def _mysql_engine() -> Generator[Engine | None, None, None]:
+    if not MYSQL_TEST_URL:
+        yield None
+        return
+    if not MYSQL_TEST_URL.startswith(("mysql://", "mysql+pymysql://")):
+        raise RuntimeError("TEST_DATABASE_URL 仅支持 MySQL 连接串（mysql+pymysql://...）")
+    engine = create_engine(MYSQL_TEST_URL, pool_pre_ping=True, pool_recycle=1800)
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def _truncate_mysql_tables(engine: Engine) -> None:
+    with engine.begin() as conn:
+        conn.exec_driver_sql("SET FOREIGN_KEY_CHECKS=0")
+        for table in Base.metadata.sorted_tables:
+            conn.exec_driver_sql(f"TRUNCATE TABLE `{table.name}`")
+        conn.exec_driver_sql("SET FOREIGN_KEY_CHECKS=1")
+
 
 @pytest.fixture()
-def db_session(tmp_path: Path) -> Generator[Session, None, None]:
+def db_session(_mysql_engine: Engine | None, tmp_path: Path) -> Generator[Session, None, None]:
+    if _mysql_engine is not None:
+        _truncate_mysql_tables(_mysql_engine)
+        TestingSessionLocal = sessionmaker(
+            bind=_mysql_engine, autocommit=False, autoflush=False, expire_on_commit=False
+        )
+        session = TestingSessionLocal()
+        try:
+            yield session
+        finally:
+            session.close()
+        return
+
     db_file = tmp_path / "test_spotcheck.db"
     engine = create_engine(
         f"sqlite:///{db_file}",
