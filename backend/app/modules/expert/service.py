@@ -5,14 +5,14 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 from fastapi import Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.audit import record_audit_log, transition_thesis_status
@@ -55,7 +55,7 @@ from app.core.storage import (
 )
 from app.core.verification import issue_verification_code, verify_and_consume_code
 from app.db.base import utcnow
-from app.models.governance import AuditLog, SchoolFeedback
+from app.models.governance import SchoolFeedback
 from app.models.org_user import ExpertProfile, School, SysUser
 from app.models.review import (
     ReviewAssignment,
@@ -95,7 +95,6 @@ LEADER_ALWAYS_BLOCKED_STATUSES = frozenset(
         ThesisStatus.SAMPLED.value,
     }
 )
-ROUND_MUTATION_AUDIT_ACTIONS = ("supplement_dispatch", "review_reassign")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_RE = re.compile(r"^1[3-9]\d{9}$")
 
@@ -292,15 +291,17 @@ def _save_profile(
     else:
         existing_bank = decrypt_sensitive(profile.bank_card_enc)
         existing_id = decrypt_sensitive(profile.id_card_enc)
+        existing_bank_name = (profile.bank_name or "").strip()
         bank_card = (
             (req.bank_card or "").strip()
             if "bank_card" in fields
             else (existing_bank or "").strip()
         )
-        bank_name = (
-            (req.bank_name or "").strip()
-            if "bank_name" in fields
-            else (profile.bank_name or "").strip()
+        submitted_bank_name = (req.bank_name or "").strip() if "bank_name" in fields else ""
+        bank_name = submitted_bank_name or (
+            existing_bank_name
+            if bool(profile.profile_completed) and not initial
+            else ""
         )
         id_card = (
             (req.id_card or "").strip().upper()
@@ -1486,41 +1487,40 @@ def _current_round_no(db: Session, thesis_id: int) -> int:
     return int(value) if value is not None else 1
 
 
-def _round_mutation_marker(db: Session, thesis_id: int) -> int:
-    """在等待 theses 行锁前记录请求快照中的最近补派/改派审计序号。"""
-    latest_id = db.scalar(
-        select(AuditLog.id)
-        .where(
-            AuditLog.resource_type == "thesis",
-            AuditLog.resource_id == str(thesis_id),
-            AuditLog.action.in_(ROUND_MUTATION_AUDIT_ACTIONS),
-        )
-        .order_by(AuditLog.id.desc())
-        .limit(1)
+def _begin_review_mutation(db: Session, thesis_id: int) -> datetime | None:
+    """读取请求快照中的论文代际，并为 MySQL 事务启用无范围 gap-lock 的读已提交。"""
+    baseline = db.scalar(
+        select(Thesis.updated_at).where(Thesis.id == thesis_id)
     )
-    return int(latest_id or 0)
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "mysql":
+        # 认证依赖可能已建立 REPEATABLE READ 快照；回滚只读事务后，仅为本次新事务
+        # 设置 READ COMMITTED，避免不存在的 assignment 范围锁住全表 supremum。
+        db.rollback()
+        db.execute(text("SET TRANSACTION ISOLATION LEVEL READ COMMITTED"))
+    return baseline
 
 
-def _assert_no_overlapping_round_mutation(
-    db: Session, thesis_id: int, marker_before_lock: int
+def _assert_thesis_mutation_baseline(
+    thesis: Thesis, baseline: datetime | None
 ) -> None:
-    """行锁后以当前读检测重叠补派/改派；顺序请求会在锁前看到已提交审计序号。"""
-    latest_id = db.scalar(
-        select(AuditLog.id)
-        .where(
-            AuditLog.resource_type == "thesis",
-            AuditLog.resource_id == str(thesis_id),
-            AuditLog.action.in_(ROUND_MUTATION_AUDIT_ACTIONS),
-        )
-        .order_by(AuditLog.id.desc())
-        .with_for_update()
-        .limit(1)
-    )
-    if latest_id is not None and int(latest_id) > marker_before_lock:
+    """持有 theses 精确行锁后，以当前行代际识别与先前请求重叠的补派/改派。"""
+    if baseline is None or thesis.updated_at != baseline:
         raise ConflictError(
             "检测到同一论文的并发补派或改派，当前请求未生效，请刷新后重试",
             code=40901,
         )
+
+
+def _mark_thesis_round_mutated(thesis: Thesis) -> None:
+    """提交成功时推进论文行代际；秒级 DATETIME 也保证至少前进一秒。"""
+    now = utcnow().replace(microsecond=0)
+    current = (
+        thesis.updated_at.replace(microsecond=0)
+        if thesis.updated_at is not None
+        else now
+    )
+    thesis.updated_at = now if now > current else current + timedelta(seconds=1)
 
 
 def _reactivate_or_create_assignment(
@@ -1543,7 +1543,6 @@ def _reactivate_or_create_assignment(
             ReviewAssignment.round_no == round_no,
         )
         .order_by(ReviewAssignment.id.desc())
-        .with_for_update()
         .limit(1)
     )
     if existing is not None and existing.status != AssignmentStatus.CANCELLED.value:
@@ -1747,7 +1746,7 @@ def supplement_dispatch(
     expert_ids = list(req.expert_user_ids)
     if len(expert_ids) != len(set(expert_ids)):
         raise BadRequestError("补充派发专家不能重复", code=40000)
-    mutation_marker = _round_mutation_marker(db, thesis_id)
+    mutation_baseline = _begin_review_mutation(db, thesis_id)
     try:
         # 必须先获得论文行锁，再统计缺额，禁止使用锁前快照。
         thesis = db.scalar(
@@ -1760,7 +1759,7 @@ def supplement_dispatch(
             raise NotFoundError("论文不存在")
         if thesis.status != ThesisStatus.REVIEWING.value:
             raise ConflictError("仅评审中的论文允许缺额补派", code=40901)
-        _assert_no_overlapping_round_mutation(db, thesis.id, mutation_marker)
+        _assert_thesis_mutation_baseline(thesis, mutation_baseline)
         round_no = _current_round_no(db, thesis.id)
         round_assignments = list(
             db.scalars(
@@ -1769,7 +1768,6 @@ def supplement_dispatch(
                     ReviewAssignment.thesis_id == thesis.id,
                     ReviewAssignment.round_no == round_no,
                 )
-                .with_for_update()
                 .execution_options(populate_existing=True)
             )
         )
@@ -1841,6 +1839,8 @@ def supplement_dispatch(
             },
             request,
         )
+        _mark_thesis_round_mutated(thesis)
+        db.add(thesis)
         db.commit()
     except Exception:
         db.rollback()
@@ -1921,7 +1921,7 @@ def reassign_assignment(
     if meta is None:
         raise NotFoundError("评审任务不存在")
     thesis_id = int(meta.thesis_id)
-    mutation_marker = _round_mutation_marker(db, thesis_id)
+    mutation_baseline = _begin_review_mutation(db, thesis_id)
     try:
         thesis = db.scalar(
             select(Thesis)
@@ -1933,7 +1933,7 @@ def reassign_assignment(
             raise NotFoundError("论文不存在")
         if thesis.status != ThesisStatus.REVIEWING.value:
             raise ConflictError("仅评审中的论文允许收回改派", code=40901)
-        _assert_no_overlapping_round_mutation(db, thesis.id, mutation_marker)
+        _assert_thesis_mutation_baseline(thesis, mutation_baseline)
         old_assignment = db.scalar(
             select(ReviewAssignment)
             .where(ReviewAssignment.id == assignment_id)
@@ -1958,7 +1958,6 @@ def reassign_assignment(
                     ReviewAssignment.thesis_id == thesis.id,
                     ReviewAssignment.round_no == old_assignment.round_no,
                 )
-                .with_for_update()
                 .execution_options(populate_existing=True)
             )
         )
@@ -2023,6 +2022,8 @@ def reassign_assignment(
             },
             request,
         )
+        _mark_thesis_round_mutated(thesis)
+        db.add(thesis)
         db.commit()
     except Exception:
         db.rollback()

@@ -532,6 +532,19 @@ def test_role_specific_onboarding_forbidden_settlement_and_readonly_school(
     db_session.commit()
 
     leader_headers = _headers(client, ext_leader.username)
+    leader_empty_bank = client.post(
+        "/api/v1/expert/onboarding",
+        headers=leader_headers,
+        json={
+            "real_name": "校外组长",
+            "organization": "独立评审组织",
+            "title": "教授",
+            "major_field": "计算机科学与技术",
+            "bank_name": "",
+        },
+    )
+    assert leader_empty_bank.status_code == 422
+    assert leader_empty_bank.json()["code"] == 42200
     onboarding = client.post(
         "/api/v1/expert/onboarding",
         headers=leader_headers,
@@ -561,6 +574,19 @@ def test_role_specific_onboarding_forbidden_settlement_and_readonly_school(
         json={"id_card": "510101199001012222"},
     )
     assert forbidden_id.status_code == 422
+    for forbidden_payload in (
+        {"bank_name": ""},
+        {"bank_name": "   "},
+        {"bank_name": None},
+        {"bank_name": "测试银行"},
+    ):
+        leader_forbidden = client.put(
+            "/api/v1/expert/profile",
+            headers=leader_headers,
+            json=forbidden_payload,
+        )
+        assert leader_forbidden.status_code == 422, (forbidden_payload, leader_forbidden.text)
+        assert leader_forbidden.json()["code"] == 42200
 
     expert_headers = _headers(client, expert_new.username)
     missing_settlement = client.post(
@@ -575,6 +601,20 @@ def test_role_specific_onboarding_forbidden_settlement_and_readonly_school(
     )
     assert missing_settlement.status_code == 422
     assert missing_settlement.json()["code"] == 42200
+    missing_bank_name = client.post(
+        "/api/v1/expert/onboarding",
+        headers=expert_headers,
+        json={
+            "real_name": "新进专家",
+            "organization": "普通专家单位",
+            "title": "副教授",
+            "major_field": "计算机科学与技术",
+            "bank_card": "6222000099998888",
+            "id_card": "510101199202023333",
+        },
+    )
+    assert missing_bank_name.status_code == 422
+    assert missing_bank_name.json()["code"] == 42200
     completed = client.post(
         "/api/v1/expert/onboarding",
         headers=expert_headers,
@@ -633,15 +673,21 @@ def test_role_specific_onboarding_forbidden_settlement_and_readonly_school(
     assert "13811112222" not in profile_json
     assert "normal@example.com" not in profile_json.lower()
 
-    # 留空不提交开户行时必须保留已保存值；本人重新打开档案仍能回显同一开户行。
-    partial_update = client.put(
-        "/api/v1/expert/profile",
-        headers=normal_headers,
-        json={"title": "正教授"},
-    )
-    assert partial_update.status_code == 200, partial_update.text
-    assert partial_update.json()["data"]["bank_name"] == "测试银行"
-    assert partial_update.json()["data"]["bank_card_masked"] == "6222********2222"
+    # 省略、null、空串、纯空白开户行均视为不修改，保留已保存值并可重新回显。
+    for update_payload in (
+        {"title": "正教授"},
+        {"bank_name": ""},
+        {"bank_name": "   "},
+        {"bank_name": None},
+    ):
+        partial_update = client.put(
+            "/api/v1/expert/profile",
+            headers=normal_headers,
+            json=update_payload,
+        )
+        assert partial_update.status_code == 200, (update_payload, partial_update.text)
+        assert partial_update.json()["data"]["bank_name"] == "测试银行"
+        assert partial_update.json()["data"]["bank_card_masked"] == "6222********2222"
     reloaded = client.get("/api/v1/expert/profile", headers=normal_headers)
     assert reloaded.status_code == 200
     assert reloaded.json()["data"]["bank_name"] == "测试银行"
@@ -2799,6 +2845,623 @@ def test_mysql8_concurrent_supplement_vs_reassign_only_one_request_succeeds(
         )
         assert len(final_active) == 2
         assert {row.status for row in final_active} == {"pending"}
+
+
+def test_mysql8_cross_thesis_concurrent_supplement_both_succeed(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    school, college = _make_org(db_session, "SC-CROSS-SUPP")
+    expert_school, _ = _make_org(db_session, "SC-CROSS-SUPP-EXP")
+    uploader = _admin_uploader(db_session)
+    leader1 = _make_user(
+        db_session,
+        "cross_supp_leader_1",
+        role=UserRole.EXPERT_LEADER,
+        real_name="跨论文补派组长一",
+        organization="外部评审组",
+        is_external=True,
+    )
+    leader2 = _make_user(
+        db_session,
+        "cross_supp_leader_2",
+        role=UserRole.EXPERT_LEADER,
+        real_name="跨论文补派组长二",
+        organization="外部评审组",
+        is_external=True,
+    )
+    active_expert = _make_user(
+        db_session,
+        "cross_supp_active",
+        school=expert_school,
+        real_name="跨论文已交专家",
+        organization="跨论文专家大学",
+    )
+    cancelled_expert = _make_user(
+        db_session,
+        "cross_supp_cancelled",
+        school=expert_school,
+        real_name="跨论文撤单专家",
+        organization="跨论文专家大学",
+    )
+    candidate_a = _make_user(
+        db_session,
+        "cross_supp_candidate_a",
+        school=expert_school,
+        real_name="跨论文补派候选甲",
+        organization="跨论文专家大学",
+    )
+    candidate_b = _make_user(
+        db_session,
+        "cross_supp_candidate_b",
+        school=expert_school,
+        real_name="跨论文补派候选乙",
+        organization="跨论文专家大学",
+    )
+    rubric, _ = _make_rubric(db_session)
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+    for round_no in range(1, 5):
+        thesis_a = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"CROSS-SUPP-A-{round_no}",
+            target=2,
+        )
+        thesis_b = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"CROSS-SUPP-B-{round_no}",
+            target=2,
+        )
+        for thesis in (thesis_a, thesis_b):
+            _make_assignment(
+                db_session,
+                thesis,
+                active_expert,
+                leader1,
+                rubric,
+                status=AssignmentStatus.SUBMITTED.value,
+                due_at=utcnow() + timedelta(days=10),
+            )
+            _make_assignment(
+                db_session,
+                thesis,
+                cancelled_expert,
+                leader1,
+                rubric,
+                status=AssignmentStatus.CANCELLED.value,
+                due_at=utcnow() + timedelta(days=10),
+            )
+        db_session.commit()
+        thesis_a_id = thesis_a.id
+        thesis_b_id = thesis_b.id
+        leader1_current = _current_user_for(leader1)
+        leader2_current = _current_user_for(leader2)
+        candidate_a_id = candidate_a.id
+        candidate_b_id = candidate_b.id
+        barrier = threading.Barrier(2)
+
+        def _supplement(
+            thesis_id: int,
+            leader: CurrentUser,
+            candidate_id: int,
+        ) -> dict | Exception:
+            worker = session_factory()
+            try:
+                worker.execute(select(Thesis.id).where(Thesis.id == thesis_id))
+                barrier.wait(timeout=20)
+                return service.supplement_dispatch(
+                    worker,
+                    leader,
+                    thesis_id,
+                    SupplementDispatchRequest(
+                        expert_user_ids=[candidate_id],
+                        due_days=7,
+                    ),
+                    {"path": f"/cross-supplement/{round_no}"},
+                )
+            except Exception as exc:
+                return exc
+            finally:
+                worker.close()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_a = executor.submit(
+                _supplement, thesis_a_id, leader1_current, candidate_a_id
+            )
+            future_b = executor.submit(
+                _supplement, thesis_b_id, leader2_current, candidate_b_id
+            )
+            results = [future_a.result(timeout=30), future_b.result(timeout=30)]
+        failures = [item for item in results if isinstance(item, Exception)]
+        assert failures == [], (round_no, failures)
+        assert all(isinstance(item, dict) for item in results)
+        db_session.rollback()
+        db_session.expire_all()
+        for thesis_id in (thesis_a_id, thesis_b_id):
+            rows = list(
+                db_session.scalars(
+                    select(ReviewAssignment).where(
+                        ReviewAssignment.thesis_id == thesis_id
+                    )
+                )
+            )
+            active = [row for row in rows if row.status != "cancelled"]
+            assert len(rows) == 3
+            assert len(active) == 2
+            assert {row.status for row in active} == {"submitted", "pending"}
+            audits = list(
+                db_session.scalars(
+                    select(AuditLog).where(
+                        AuditLog.resource_type == "thesis",
+                        AuditLog.resource_id == str(thesis_id),
+                        AuditLog.action == "supplement_dispatch",
+                    )
+                )
+            )
+            assert len(audits) == 1
+            notes = list(
+                db_session.scalars(
+                    select(Notification).where(
+                        Notification.related_thesis_id == thesis_id,
+                        Notification.category == "expert_dispatch",
+                    )
+                )
+            )
+            assert len(notes) == 1
+
+
+def test_mysql8_cross_thesis_concurrent_reassign_both_succeed(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    school, college = _make_org(db_session, "SC-CROSS-REASSIGN")
+    expert_school, _ = _make_org(db_session, "SC-CROSS-REASSIGN-EXP")
+    uploader = _admin_uploader(db_session)
+    leader1 = _make_user(
+        db_session,
+        "cross_reassign_leader_1",
+        role=UserRole.EXPERT_LEADER,
+        real_name="跨论文改派组长一",
+        organization="外部评审组",
+        is_external=True,
+    )
+    leader2 = _make_user(
+        db_session,
+        "cross_reassign_leader_2",
+        role=UserRole.EXPERT_LEADER,
+        real_name="跨论文改派组长二",
+        organization="外部评审组",
+        is_external=True,
+    )
+    original_a1 = _make_user(
+        db_session,
+        "cross_reassign_original_a1",
+        school=expert_school,
+        real_name="论文甲原专家一",
+        organization="跨论文专家大学",
+    )
+    original_a2 = _make_user(
+        db_session,
+        "cross_reassign_original_a2",
+        school=expert_school,
+        real_name="论文甲原专家二",
+        organization="跨论文专家大学",
+    )
+    original_b1 = _make_user(
+        db_session,
+        "cross_reassign_original_b1",
+        school=expert_school,
+        real_name="论文乙原专家一",
+        organization="跨论文专家大学",
+    )
+    original_b2 = _make_user(
+        db_session,
+        "cross_reassign_original_b2",
+        school=expert_school,
+        real_name="论文乙原专家二",
+        organization="跨论文专家大学",
+    )
+    replacement_a = _make_user(
+        db_session,
+        "cross_reassign_replacement_a",
+        school=expert_school,
+        real_name="论文甲改派专家",
+        organization="跨论文专家大学",
+    )
+    replacement_b = _make_user(
+        db_session,
+        "cross_reassign_replacement_b",
+        school=expert_school,
+        real_name="论文乙改派专家",
+        organization="跨论文专家大学",
+    )
+    rubric, _ = _make_rubric(db_session)
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+    for round_no in range(1, 5):
+        thesis_a = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"CROSS-REASSIGN-A-{round_no}",
+            target=2,
+        )
+        thesis_b = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"CROSS-REASSIGN-B-{round_no}",
+            target=2,
+        )
+        assignment_a1 = _make_assignment(db_session, thesis_a, original_a1, leader1, rubric)
+        _make_assignment(db_session, thesis_a, original_a2, leader1, rubric)
+        assignment_b1 = _make_assignment(db_session, thesis_b, original_b1, leader1, rubric)
+        _make_assignment(db_session, thesis_b, original_b2, leader1, rubric)
+        db_session.commit()
+        thesis_a_id = thesis_a.id
+        thesis_b_id = thesis_b.id
+        assignment_a1_id = assignment_a1.id
+        assignment_b1_id = assignment_b1.id
+        leader1_current = _current_user_for(leader1)
+        leader2_current = _current_user_for(leader2)
+        replacement_a_id = replacement_a.id
+        replacement_b_id = replacement_b.id
+        barrier = threading.Barrier(2)
+
+        def _reassign(
+            assignment_id: int,
+            leader: CurrentUser,
+            replacement_id: int,
+        ) -> dict | Exception:
+            worker = session_factory()
+            try:
+                worker.execute(
+                    select(ReviewAssignment.id).where(
+                        ReviewAssignment.id == assignment_id
+                    )
+                )
+                barrier.wait(timeout=20)
+                return service.reassign_assignment(
+                    worker,
+                    leader,
+                    assignment_id,
+                    ReassignRequest(
+                        new_expert_user_id=replacement_id,
+                        reason=f"跨论文并发改派-{round_no}",
+                        due_days=7,
+                    ),
+                    {"path": f"/cross-reassign/{round_no}"},
+                )
+            except Exception as exc:
+                return exc
+            finally:
+                worker.close()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_a = executor.submit(
+                _reassign, assignment_a1_id, leader1_current, replacement_a_id
+            )
+            future_b = executor.submit(
+                _reassign, assignment_b1_id, leader2_current, replacement_b_id
+            )
+            results = [future_a.result(timeout=30), future_b.result(timeout=30)]
+        failures = [item for item in results if isinstance(item, Exception)]
+        assert failures == [], (round_no, failures)
+        assert all(isinstance(item, dict) for item in results)
+        db_session.rollback()
+        db_session.expire_all()
+        for thesis_id in (thesis_a_id, thesis_b_id):
+            rows = list(
+                db_session.scalars(
+                    select(ReviewAssignment).where(
+                        ReviewAssignment.thesis_id == thesis_id
+                    )
+                )
+            )
+            active = [row for row in rows if row.status != "cancelled"]
+            cancelled = [row for row in rows if row.status == "cancelled"]
+            assert len(rows) == 3
+            assert len(active) == 2
+            assert len(cancelled) == 1
+            assert {row.status for row in active} == {"pending"}
+            audits = list(
+                db_session.scalars(
+                    select(AuditLog).where(
+                        AuditLog.resource_type == "thesis",
+                        AuditLog.resource_id == str(thesis_id),
+                        AuditLog.action == "review_reassign",
+                    )
+                )
+            )
+            assert len(audits) == 1
+            dispatch_notes = list(
+                db_session.scalars(
+                    select(Notification).where(
+                        Notification.related_thesis_id == thesis_id,
+                        Notification.category == "expert_dispatch",
+                    )
+                )
+            )
+            revoked_notes = list(
+                db_session.scalars(
+                    select(Notification).where(
+                        Notification.related_thesis_id == thesis_id,
+                        Notification.category == "assignment_revoked",
+                    )
+                )
+            )
+            assert len(dispatch_notes) == 1
+            assert len(revoked_notes) == 1
+
+
+def test_mysql8_cross_thesis_concurrent_mixed_operations_both_succeed(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    school, college = _make_org(db_session, "SC-CROSS-MIXED")
+    expert_school, _ = _make_org(db_session, "SC-CROSS-MIXED-EXP")
+    uploader = _admin_uploader(db_session)
+    leader1 = _make_user(
+        db_session,
+        "cross_mixed_leader_1",
+        role=UserRole.EXPERT_LEADER,
+        real_name="跨论文混合组长一",
+        organization="外部评审组",
+        is_external=True,
+    )
+    leader2 = _make_user(
+        db_session,
+        "cross_mixed_leader_2",
+        role=UserRole.EXPERT_LEADER,
+        real_name="跨论文混合组长二",
+        organization="外部评审组",
+        is_external=True,
+    )
+    submitted_expert = _make_user(
+        db_session,
+        "cross_mixed_submitted",
+        school=expert_school,
+        real_name="跨论文已交专家",
+        organization="跨论文专家大学",
+    )
+    cancelled_expert = _make_user(
+        db_session,
+        "cross_mixed_cancelled",
+        school=expert_school,
+        real_name="跨论文撤单专家",
+        organization="跨论文专家大学",
+    )
+    supplement_candidate = _make_user(
+        db_session,
+        "cross_mixed_supplement",
+        school=expert_school,
+        real_name="跨论文补派专家",
+        organization="跨论文专家大学",
+    )
+    pending_expert = _make_user(
+        db_session,
+        "cross_mixed_pending",
+        school=expert_school,
+        real_name="跨论文待交专家",
+        organization="跨论文专家大学",
+    )
+    second_pending = _make_user(
+        db_session,
+        "cross_mixed_second_pending",
+        school=expert_school,
+        real_name="跨论文另一待交专家",
+        organization="跨论文专家大学",
+    )
+    reassign_candidate = _make_user(
+        db_session,
+        "cross_mixed_reassign",
+        school=expert_school,
+        real_name="跨论文改派专家",
+        organization="跨论文专家大学",
+    )
+    rubric, _ = _make_rubric(db_session)
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+    for round_no in range(1, 5):
+        supplement_thesis = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"CROSS-MIX-SUPP-{round_no}",
+            target=2,
+        )
+        reassign_thesis = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"CROSS-MIX-REASSIGN-{round_no}",
+            target=2,
+        )
+        _make_assignment(
+            db_session,
+            supplement_thesis,
+            submitted_expert,
+            leader1,
+            rubric,
+            status=AssignmentStatus.SUBMITTED.value,
+            due_at=utcnow() + timedelta(days=10),
+        )
+        _make_assignment(
+            db_session,
+            supplement_thesis,
+            cancelled_expert,
+            leader1,
+            rubric,
+            status=AssignmentStatus.CANCELLED.value,
+            due_at=utcnow() + timedelta(days=10),
+        )
+        reassign_pending = _make_assignment(
+            db_session, reassign_thesis, pending_expert, leader1, rubric
+        )
+        _make_assignment(db_session, reassign_thesis, second_pending, leader1, rubric)
+        db_session.commit()
+        supplement_thesis_id = supplement_thesis.id
+        reassign_thesis_id = reassign_thesis.id
+        reassign_pending_id = reassign_pending.id
+        leader1_current = _current_user_for(leader1)
+        leader2_current = _current_user_for(leader2)
+        supplement_candidate_id = supplement_candidate.id
+        reassign_candidate_id = reassign_candidate.id
+        barrier = threading.Barrier(2)
+
+        def _supplement() -> dict | Exception:
+            worker = session_factory()
+            try:
+                worker.execute(
+                    select(Thesis.id).where(Thesis.id == supplement_thesis_id)
+                )
+                barrier.wait(timeout=20)
+                return service.supplement_dispatch(
+                    worker,
+                    leader1_current,
+                    supplement_thesis_id,
+                    SupplementDispatchRequest(
+                        expert_user_ids=[supplement_candidate_id],
+                        due_days=7,
+                    ),
+                    {"path": f"/cross-mixed-supplement/{round_no}"},
+                )
+            except Exception as exc:
+                return exc
+            finally:
+                worker.close()
+
+        def _reassign() -> dict | Exception:
+            worker = session_factory()
+            try:
+                worker.execute(
+                    select(ReviewAssignment.id).where(
+                        ReviewAssignment.id == reassign_pending_id
+                    )
+                )
+                barrier.wait(timeout=20)
+                return service.reassign_assignment(
+                    worker,
+                    leader2_current,
+                    reassign_pending_id,
+                    ReassignRequest(
+                        new_expert_user_id=reassign_candidate_id,
+                        reason=f"跨论文混合并发-{round_no}",
+                        due_days=7,
+                    ),
+                    {"path": f"/cross-mixed-reassign/{round_no}"},
+                )
+            except Exception as exc:
+                return exc
+            finally:
+                worker.close()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            supplement_future = executor.submit(_supplement)
+            reassign_future = executor.submit(_reassign)
+            results = [
+                supplement_future.result(timeout=30),
+                reassign_future.result(timeout=30),
+            ]
+        failures = [item for item in results if isinstance(item, Exception)]
+        assert failures == [], (round_no, failures)
+        assert all(isinstance(item, dict) for item in results)
+        db_session.rollback()
+        db_session.expire_all()
+        supplement_rows = list(
+            db_session.scalars(
+                select(ReviewAssignment).where(
+                    ReviewAssignment.thesis_id == supplement_thesis_id
+                )
+            )
+        )
+        reassign_rows = list(
+            db_session.scalars(
+                select(ReviewAssignment).where(
+                    ReviewAssignment.thesis_id == reassign_thesis_id
+                )
+            )
+        )
+        assert len(supplement_rows) == 3
+        assert len([row for row in supplement_rows if row.status != "cancelled"]) == 2
+        assert len(reassign_rows) == 3
+        assert len([row for row in reassign_rows if row.status == "pending"]) == 2
+        assert len([row for row in reassign_rows if row.status == "cancelled"]) == 1
+        assert db_session.scalar(
+            select(AuditLog.id).where(
+                AuditLog.resource_type == "thesis",
+                AuditLog.resource_id == str(supplement_thesis_id),
+                AuditLog.action == "supplement_dispatch",
+            )
+        ) is not None
+        assert db_session.scalar(
+            select(AuditLog.id).where(
+                AuditLog.resource_type == "thesis",
+                AuditLog.resource_id == str(reassign_thesis_id),
+                AuditLog.action == "review_reassign",
+            )
+        ) is not None
+        assert len(
+            list(
+                db_session.scalars(
+                    select(Notification).where(
+                        Notification.related_thesis_id == supplement_thesis_id,
+                        Notification.category == "expert_dispatch",
+                    )
+                )
+            )
+        ) == 1
+        assert len(
+            list(
+                db_session.scalars(
+                    select(Notification).where(
+                        Notification.related_thesis_id == reassign_thesis_id,
+                        Notification.category == "expert_dispatch",
+                    )
+                )
+            )
+        ) == 1
+        assert len(
+            list(
+                db_session.scalars(
+                    select(Notification).where(
+                        Notification.related_thesis_id == reassign_thesis_id,
+                        Notification.category == "assignment_revoked",
+                    )
+                )
+            )
+        ) == 1
 
 
 def test_expert_and_leader_cross_role_endpoints_return_403(
