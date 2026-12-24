@@ -1,8 +1,10 @@
 # foundation-amendment 完成后修改规格说明（Spec）
 
-2026-12-23　｜　基线 `main` `8c4f8c4`　｜　deploy branch `release/YYY-13-foundation-amendment`（本地 HEAD `2930466`，待推送 / 待合入 main）
+2026-12-23 初稿　｜　2026-12-24 状态更新　｜　基线 `main` `8c4f8c4`　｜　deploy branch `release/YYY-13-foundation-amendment`（`29304667`，已推送 GitHub，PR #9 已合入 `main` `c9d0b127`）
 
 **口径说明**　本文件记录 `foundation-amendment` 初版完成（G2 汇合验证 PASS，`04fd88c`）之后，经 T2 覆盖率评估、G2 业务评审、G2.5 MySQL 8.0 实库 CI 与人类验收复核所完成的全部修改。冻结变更包 `openspec/changes/foundation-amendment/`（proposal / design / specs / tasks）在 apply 阶段不允许改动，故本文档作为最终实现规格的补充说明落档 `docs/`。未涉及条款仍以冻结变更包为准；归档合入 `main` 时，应将本文档中与冻结 `specs/*` 不一致处同步进正式 spec。
+
+> **状态同步（2026-12-24）**：`release/YYY-13-foundation-amendment` @ `29304667` 已推送 GitHub（push CI run `51503765507` success），并经 PR #9（https://github.com/magicfairytail/openspec_test/pull/9）合入 `main` `c9d0b127`（main CI run `51506546939` success、PR CI run `51506516678` success）。评估院端 `release/YYY-34-evaluation-institute-portal` @ `7fbfed23` 亦经 PR #8（https://github.com/magicfairytail/openspec_test/pull/8）合入 `main` `747eb2ed`（main CI run `51504964903` success、PR CI run `51504947157` success）。**代码与测试已全部合入 `main`，不存在“未提交/未合入”状态；当前唯一未完成的流程项是 OpenSpec 变更包归档（`tasks.md` 4.3）。**
 
 ---
 
@@ -16,7 +18,7 @@
 | YYY-29 | 前端后续修补：强制改密页修正与工作台/大屏访问打点 | `agent/frontenddev/yyy-29-fixes`：`13c2f9c`、`438227a` → 合并 `1bac2ce` |
 | YYY-30 | G2.5：tasks 4.1 CI MySQL 8.0 作业与实测 | `agent/devops/yyy-30-g2.5`：`218fd3b`、`59c9506`、`6e070ac`、`38c6e07`、`2b97369` → 合并 `d726eb9`；tasks 4.1 勾选 `f6c25e0` → `bc9ec96` |
 | YYY-31 / YYY-32 | 0002 迁移 MySQL 8.0 FK 索引顺序、预检前移与半成品 schema 重试 | `agent/backenddev/yyy-32-mysql-fix`：`3aeaec9` → 合并 `ae78e2b`（YYY-31 修复方向一致，合入版以 YYY-32 为准） |
-| YYY-35 | 数据库安全修复：补 3 个外键、测试/CI 目标库保护、迁移失败漏检显式断言 | BackendDev `agent/backenddev/yyy-35-ky-fk`：`3f03bd3`、`73bfb52`；DevOps `agent/devops/yyy-35-ci-guard`：`e98c91e`、`f2b7c83`、`8bb851e` → 合并 `d693b46`、`2930466`（最终 HEAD） |
+| YYY-35 | 数据库安全修复：补 3 个外键、测试/CI 目标库保护、迁移失败漏检显式断言 | BackendDev `agent/backenddev/yyy-35-ky-fk`：`3f03bd3`、`73bfb52`；DevOps `agent/devops/yyy-35-ci-guard`：`e98c91e`、`f2b7c83`、`8bb851e` → 合并 `d693b46`、`2930466`；推送 `29304667` → PR #9 合入 `main` `c9d0b127` |
 
 初版完成的合并链（供溯源）：`422ce3e`（合入 backend yyy-13）、`5176d50`（合入 frontend yyy-13）、`04fd88c`（清理基线污染文件 `description.md`、`docs/论文抽检全链路-字段级-架构评审-20261218.html`）。
 
@@ -269,6 +271,7 @@ pytest 的 MySQL 路径在执行任何 `Base.metadata.drop_all()` / `TRUNCATE` �
 | YYY-28（`1202f9d`） | 54 passed | `test_foundation_amendment_yyy28.py` 11 例 |
 | YYY-31 / YYY-32（`ae78e2b`） | 58–59 passed | 0002 预检/重试/索引顺序回归用例 |
 | YYY-35（`2930466`） | **73 passed**（+1 warning） | `test_yyy35_db_safety.py` 15 例 |
+| 合入 `main` 后（`c9d0b127`，含评估院端 YYY-34） | **94 passed** | 评估院端 `test_institute.py` 21 例随 PR #8 合入 main |
 
 - CI 守卫与 SDD 守卫测试：`scripts/test_ci_mysql_check.py`（34 例）+ `scripts/test_sdd_guard.py` → **37 passed**；`ruff check app alembic tests scripts --select F,E9` → `All checks passed!`；
 - 前端：`npm ci && npm run build`（`vue-tsc --noEmit && vite build`）退出码 0（1719 modules）；
@@ -276,20 +279,29 @@ pytest 的 MySQL 路径在执行任何 `Base.metadata.drop_all()` / `TRUNCATE` �
 - 迁移与外键：SQLite `alembic upgrade head -> downgrade 0001 -> upgrade head` 往返通过，`model 43 db 43 / missing [] / unexpected []`；
 - 目标库保护：未设环境变量 / 业务库 `thesis_spotcheck` / 非回环主机 / 白名单未确认等场景均返回拒绝（rc=2 / 子进程测试在 fixture 前退出，无连接尝试）；合法 CI 目标 `thesis_spotcheck_ci`、`thesis_spotcheck_test` 放行；
 - 真实 MySQL 8.0 CI（G2.5）：GitHub Actions run `51029814459`（push `ae78e2b`，conclusion success）中 `mysql-8-tests` 作业通过：MySQL 8.0.46 / utf8mb4 / utf8mb4_unicode_ci、21 表、列/唯一索引/约束调整、`0001 -> 0002 -> 0001 -> 0002` 往返、重复数据中止后零残留与修正重试、后端 pytest **58 passed**；`bc9ec96` 仅勾选 tasks 4.1，触发 run `51031476773`；
-- **尚未验证**：最终 HEAD `2930466`（YYY-35 合入后）尚未推送 GitHub，`mysql-8-tests` 未在实库上复核 43 个外键、目标库保护脚本与失败/重试断言。
+- **最终 HEAD 实库复核（2026-12-24 更新）**：`release/YYY-13-foundation-amendment` @ `29304667` 已推送 GitHub，push CI run `51503765507` 全部作业 success（含 MySQL 8.0 迁移与全量测试，覆盖 43 个外键、目标库保护脚本、失败/重试断言与 `--check-test-database-url` 守卫）；PR #9 CI run `51506516678` success；合入 `main` `c9d0b127` 后 main CI run `51506546939` success。`main` 已核对 `0002_foundation_amendment.py` 含 3 个 `create_foreign_key`，且 `backend/tests/db_safety.py`、`backend/tests/test_yyy35_db_safety.py`、`scripts/test_ci_mysql_check.py` 均已入库；
+- **评估院端合入（2026-12-24 更新）**：PR #8（`release/YYY-34-evaluation-institute-portal` → `main`）已 merged，merge commit `747eb2ed`；main CI run `51504964903` success、PR CI run `51504947157` success；main 已确认评估院端后端/前端/测试与 `docs/评估院端修改规格说明-YYY-34-20261223.md` 存在；T3 本地 API 71/71、UI 47/47。
 
-### tasks.md 状态（`2930466`）
+### tasks.md 状态（2026-12-24 更新）
 
-`1.1–1.3`、`2.1–2.4`、`3.1–3.3`、`4.1`、`4.2` 已勾选 `[x]`；`4.3`（全量回归、归档合入 `main`）保持 `[ ]`。
+`1.1–1.3`、`2.1–2.4`、`3.1–3.3`、`4.1`、`4.2` 已勾选 `[x]`；`4.3`（归档合入 `main`）仍为 `[ ]`。**说明**：代码与测试已全部合入 `main`；`4.3` 剩余的是 OpenSpec 归档动作（`openspec/specs/` 目前仍只有 5 个基线 spec，`openspec/changes/foundation-amendment` 与 `openspec/changes/evaluation-institute-portal` 尚在 `changes/` 下，未合并进主规格），不是代码未提交或未合入。
 
 ---
 
 ## 九、遗留事项与后续约束
 
-1. **推送与 MySQL 8.0 实库复核**：将 `release/YYY-13-foundation-amendment`（`2930466`）推送至 `origin`，触发 `mysql-8-tests` 确认：43 个外键与模型一致、目标库守卫拒绝逻辑、重复数据中止后零残留与修正重试、`--check-test-database-url` 守卫；确认后再进入 G4 与归档合入 `main`（tasks 4.3）。
-2. **评审非阻断建议（记录）**：
+1. **已完成（2026-12-24 更新）：推送与 MySQL 8.0 实库复核**：`release/YYY-13-foundation-amendment` @ `29304667` 已推送 GitHub，push CI run `51503765507` 全绿；PR #9 已合入 `main` `c9d0b127`，PR CI run `51506516678` 与 main CI run `51506546939` 均 success。实库已覆盖 43 个外键与模型一致、目标库守卫拒绝逻辑、重复数据中止后零残留与修正重试、`--check-test-database-url` 守卫。本项已闭环，不再作为遗留事项。
+2. **待收口：OpenSpec 归档（tasks 4.3）**：当前 `openspec/specs/` 仍只有 5 个基线 spec；`openspec/changes/foundation-amendment` 与 `openspec/changes/evaluation-institute-portal` 仍在 `changes/` 下，未归档合并入主规格；`foundation-amendment/tasks.md` 的 `4.3` 仍为 `[ ]`。需在归档 PR 中将本文档与冻结 `openspec/changes/foundation-amendment/specs/*` 的差异同步至 `openspec/specs/` 正式规格，再归档两个变更包。**这是当前唯一未完成的流程项，与代码是否提交/合入无关。**
+3. **评审非阻断建议（记录）**：
    - 对齐 `backend/tests/db_safety.py` 与 `scripts/ci_mysql_check.py` 的库名黑名单规则（如共享 `prod/production/staging/release/master` 片段规则），并在 `CI=true` 时禁用 `TEST_DATABASE_NAME_ALLOWLIST` + `TEST_DATABASE_NAME_ALLOWLIST_CONFIRM` 白名单通道；
    - 若存在已迁移到 0002 的持久共享环境，本次是在原修订 0002 内补外键（未新增 0003），需 `downgrade 0001` 后重新 `upgrade head` 或手工补 3 个外键；
    - `downgrade` 会丢弃 0002 新增列数据（`rubric_id` / `thesis_file_id` / `closed_by`），属运维注意事项。
-3. **测试环境限制**：T3（YYY-33）因缺少部署环境 / 登录凭据仍为 BLOCKED；前端无单测框架，交互走查由 Tester 承担；YAML 解析与 CI 路径变更以后续 GitHub Actions 实际运行为准。
-4. **规格归档**：合入 `main` 时，应将本文档中与冻结 `openspec/changes/foundation-amendment/specs/*` 的差异同步至 `openspec/specs/` 正式规格，再归档变更包。
+4. **测试环境限制**：T3（YYY-33）因缺少部署环境 / 登录凭据仍为 BLOCKED；前端无单测框架，交互走查由 Tester 承担；YAML 解析与 CI 路径变更以后续 GitHub Actions 实际运行为准。
+5. **业务口径待人类确认**：评估院端 6 项待确认口径（作废范围与 `reverted_count`、大屏合格/等级口径、今日 PV/UV 时区、复审批准是否清空上轮快照、`city_code` 冲突、`9/8/7/5` 与 `D=0` 术语统一）详见《评估院端修改规格说明-YYY-34-20261223.md》第八章 OP-；不阻断当前代码合入与验收，建议归档前定口径。
+
+## 十、修订记录
+
+| 版本 | 日期 | 修订内容 | 编写 |
+|---|---|---|---|
+| v1.0 | 2026-12-23 | 初稿：记录 `foundation-amendment` 完成后全部修改与验证证据。 | ProductManager |
+| v1.1 | 2026-12-24 | 按 GitHub 实际状态更新：`release/YYY-13-foundation-amendment` @ `29304667` 已推送并通过 PR #9 合入 `main` `c9d0b127`；评估院端经 PR #8 合入 `main` `747eb2ed`；更新 CI/测试证据（main 全量 94 passed）；将“未推送/未合入”表述替换为已闭环，遗留事项仅保留 OpenSpec 归档（tasks 4.3）。 | ProductManager |
