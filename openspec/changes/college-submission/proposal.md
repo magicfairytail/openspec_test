@@ -4,6 +4,8 @@
 
 根据两轮全链路评审闭环结论（v2.1 + v2.2），学校二级学院端作为论文数据与匿名盲审定稿文件的源头填报入口，需补齐毕业届别、学科门类、指导教师与论文类型 4 个核心业务字段，强制提交校审时同时具备盲审匿名主文档 PDF、查重率与查重报告 PDF 并通知教务处，严格区分单槽版本化 PDF（永不覆盖原件）与多文件追加附件（互不覆盖并存），统一校院两级统计口径、基于已发布反馈快照查看含组长总结与匿名专家评语明细的评审结果，并强制整改响应上传新版整改论文 PDF（`rectification_thesis`）及整改说明。
 
+本修订为 YYY-20 实现对齐：在既有契约上补齐已合入 `main` 的 `foundation-amendment` fail-closed 要求（PDF 元数据剥离不可降级、`.zip` 附件敏感词/路径穿越不可跳过、整改提交失败整次回滚不留孤儿文件），并明确通知只发本校启用的教务处账号、学院动作审计主体为 `college`。原变更中尚未满足独立验收与正式环境门禁的任务保持未勾选，不因本修订改变状态。
+
 - **归属开发轨道**：`Track 3 - College`（学校二级学院全栈并行线）
 - **涉及角色页面**：学校二级学院（`college`）专属页面——`查询结果`、`上传材料`、`整改通知`
 - **前置依赖 Change**：`core-project-foundation`（已归档）、`auth-rbac-and-account-center`（已归档）、`foundation-amendment`（Wave 0.5）
@@ -16,6 +18,7 @@
   - **退回论文原地修改重报**：取消 `RETURNED -> DRAFT` 歧义路径，`RETURNED` 论文编辑元数据或上传新版 PDF 保存时保持 `RETURNED`，点击“重新提交校审”经统一状态服务流转至 `PENDING_SCHOOL` 并通知教务处
   - **与校级统一口径的统计、发布快照读写隔离与含匿名专家评语 PDF 导出**：统计条显式拆分 `draft_total`（草稿数）与 `submitted_to_school_total`（非草稿已提交数，各学院加总严格等于校级同名指标），并展示已抽中、未抽中（`NOT_SAMPLED`）与已评审总数；精确映射 `group:reviewing`/`group:reviewed`/`group:failed`/`group:not_sampled` 与 14 态枚举；**详情与中文 PDF 导出仅读取最新已发布 `school_feedbacks` 快照**，同时展示组长反馈总结与匿名专家评分/等级/评语明细
   - **强制上传新版整改论文的整改响应闭环**：对 `RECTIFYING` 状态整改单（含初次下发及教务处验收不通过退回重改）**强制上传新版整改论文 PDF（`file_role = rectification_thesis`，单槽版本化）并填写非空整改说明**（另可追加多份 `rectification_attachment` 佐证附件），提交后流转至 `RECTIFIED` 并通知教务处验收
+  - **安全落盘与通知审计边界（fail-closed）**：主文档与整改论文 PDF 无法解析或剥离元数据后不是合法 PDF 时 MUST 以 `40002` 拒绝，不保留原字节兜底、不写文件记录、不推进状态；`.zip` 附件缺少敏感词集合或命中敏感词/路径穿越条目时 MUST 拒绝；整改响应中主文件或任一佐证附件失败 MUST 整次回滚并删除已写入对象；提交校审与整改提交通知只投递本校 `status = 1` 的教务处账号，审计 `actor_role = college`
 - **Out of Scope**：
   - 教务处校审、复审申请与整改验收关闭（归属 Track 2）
   - 评估院抽检与数据大屏（归属 Track 1）
