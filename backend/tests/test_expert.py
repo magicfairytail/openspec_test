@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import threading
+import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 from reportlab.pdfgen import canvas
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -32,7 +36,7 @@ from app.core.security import (
 from app.core.storage import get_storage
 from app.db.base import utcnow
 from app.db.seed import DEFAULT_DEV_PASSWORD
-from app.models.governance import Notification, SchoolFeedback
+from app.models.governance import AuditLog, Notification, SchoolFeedback
 from app.models.org_user import College, ExpertProfile, School, SysUser
 from app.models.review import (
     ReviewAssignment,
@@ -44,6 +48,7 @@ from app.models.review import (
 from app.models.thesis import Thesis, ThesisFile
 from app.modules.expert import service
 from app.modules.expert.schemas import (
+    ReassignRequest,
     ReviewDraftRequest,
     ReviewItemScoreInput,
     SupplementDispatchRequest,
@@ -277,6 +282,74 @@ def _pdf_bytes(text: str = "anonymous paper") -> bytes:
     return buffer.getvalue()
 
 
+def _pdf_bytes_with_identity(identity: str) -> bytes:
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer)
+    pdf.setAuthor(f"Author-{identity}")
+    pdf.setTitle(f"Title-{identity}")
+    pdf.setSubject(f"Subject-{identity}")
+    pdf.setCreator(f"Creator-{identity}")
+    pdf.drawString(72, 720, "sensitive attachment body")
+    pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()
+
+
+def _docx_bytes_with_identity(identity: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "docProps/core.xml",
+            (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<cp:coreProperties '
+                'xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
+                'xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                f"<dc:creator>{identity}-Author</dc:creator>"
+                f"<cp:lastModifiedBy>{identity}-LastBy</cp:lastModifiedBy>"
+                f"<dc:title>{identity}-Title</dc:title>"
+                f"<dc:subject>{identity}-Subject</dc:subject>"
+                f"<dc:description>{identity}-Description</dc:description>"
+                "</cp:coreProperties>"
+            ),
+        )
+        archive.writestr(
+            "docProps/app.xml",
+            (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
+                f"<Company>{identity}-Company</Company>"
+                f"<Manager>{identity}-Manager</Manager>"
+                "</Properties>"
+            ),
+        )
+        archive.writestr(
+            "word/comments.xml",
+            (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                f'<w:comment w:id="1" w:author="{identity}-CommentAuthor" w:initials="{identity}-CI">'
+                "<w:t>generic attached comment body</w:t></w:comment>"
+                "</w:comments>"
+            ),
+        )
+        archive.writestr(
+            "word/people.xml",
+            (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<w15:people xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">'
+                f"<w15:person>{identity}-Person</w15:person>"
+                "</w15:people>"
+            ),
+        )
+        archive.writestr(
+            "word/document.xml",
+            '<?xml version="1.0" encoding="UTF-8"?><w:document '
+            'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>',
+        )
+    return buffer.getvalue()
+
+
 def _add_file(
     db: Session,
     thesis: Thesis,
@@ -302,6 +375,46 @@ def _add_file(
         mime_type=meta.mime_type,
         file_size=meta.file_size,
         sha256=meta.sha256,
+        uploaded_by=uploader.id,
+        version=version,
+        is_current=True,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _add_raw_stored_file(
+    db: Session,
+    thesis: Thesis,
+    uploader: SysUser,
+    *,
+    role: str,
+    filename: str,
+    content: bytes,
+    version: int = 1,
+) -> ThesisFile:
+    """直接写入未剥离的旧/异常原件，用于证明盲审 ZIP 会二次清除所有条目元数据。"""
+    settings = get_settings()
+    root = Path(settings.storage_root)
+    suffix = Path(filename).suffix.lower()
+    key_seed = f"{role}:{filename}:".encode() + content
+    object_key = f"legacy/{hashlib.sha256(key_seed).hexdigest()[:20]}{suffix}"
+    target = root / object_key
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content)
+    row = ThesisFile(
+        thesis_id=thesis.id,
+        file_role=role,
+        original_name=filename,
+        object_key=object_key,
+        mime_type=(
+            "application/pdf"
+            if suffix == ".pdf"
+            else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ),
+        file_size=len(content),
+        sha256=hashlib.sha256(content).hexdigest(),
         uploaded_by=uploader.id,
         version=version,
         is_current=True,
@@ -431,6 +544,7 @@ def test_role_specific_onboarding_forbidden_settlement_and_readonly_school(
     )
     assert onboarding.status_code == 200, onboarding.text
     assert onboarding.json()["data"]["profile_completed"] is True
+    assert onboarding.json()["data"]["bank_name"] is None
     assert onboarding.json()["data"]["bank_card_masked"] is None
     assert onboarding.json()["data"]["id_card_masked"] is None
 
@@ -475,6 +589,7 @@ def test_role_specific_onboarding_forbidden_settlement_and_readonly_school(
         },
     )
     assert completed.status_code == 200, completed.text
+    assert completed.json()["data"]["bank_name"] == "测试银行"
     assert completed.json()["data"]["bank_card_masked"] == "6222********8888"
     assert "6222000099998888" not in json.dumps(completed.json())
 
@@ -511,11 +626,32 @@ def test_role_specific_onboarding_forbidden_settlement_and_readonly_school(
     assert tamper_external.status_code == 422
     profile = client.get("/api/v1/expert/profile", headers=normal_headers)
     assert profile.status_code == 200
+    assert profile.json()["data"]["bank_name"] == "测试银行"
     profile_json = json.dumps(profile.json(), ensure_ascii=False)
     assert "6222000011112222" not in profile_json
     assert "510101199001011111" not in profile_json
     assert "13811112222" not in profile_json
     assert "normal@example.com" not in profile_json.lower()
+
+    # 留空不提交开户行时必须保留已保存值；本人重新打开档案仍能回显同一开户行。
+    partial_update = client.put(
+        "/api/v1/expert/profile",
+        headers=normal_headers,
+        json={"title": "正教授"},
+    )
+    assert partial_update.status_code == 200, partial_update.text
+    assert partial_update.json()["data"]["bank_name"] == "测试银行"
+    assert partial_update.json()["data"]["bank_card_masked"] == "6222********2222"
+    reloaded = client.get("/api/v1/expert/profile", headers=normal_headers)
+    assert reloaded.status_code == 200
+    assert reloaded.json()["data"]["bank_name"] == "测试银行"
+    db_session.expire_all()
+    stored_profile = db_session.scalar(
+        select(ExpertProfile).where(ExpertProfile.user_id == expert_normal.id)
+    )
+    assert stored_profile is not None
+    assert stored_profile.bank_name == "测试银行"
+    assert decrypt_sensitive(stored_profile.bank_card_enc) == "6222000011112222"
 
 
 def test_contact_binding_one_time_code_replay_and_sms_no_downgrade(
@@ -646,26 +782,43 @@ def test_expert_assignments_are_blind_cancelled_denied_and_plagiarism_excluded(
     )
     assignment = _make_assignment(db_session, thesis, expert, leader, rubric)
     other_assignment = _make_assignment(db_session, thesis, other_expert, leader, rubric)
-    _add_file(
+    pdf_identity = "Student-PDF-SECRET-2026"
+    docx_identity = "Student-DOCX-SECRET-2026"
+    main_raw = _pdf_bytes_with_identity(pdf_identity)
+    attachment_pdf_raw = _pdf_bytes_with_identity(pdf_identity)
+    plagiarism_raw = _pdf_bytes_with_identity("Student-PLAGIARISM-SECRET-2026")
+    attachment_docx_raw = _docx_bytes_with_identity(docx_identity)
+    main_file = _add_raw_stored_file(
         db_session,
         thesis,
         uploader,
         role="main_thesis",
         filename="学生-机密_主文档.pdf",
+        content=main_raw,
     )
-    _add_file(
+    _add_raw_stored_file(
         db_session,
         thesis,
         uploader,
         role="plagiarism_report",
         filename="查重报告-绝密.pdf",
+        content=plagiarism_raw,
     )
-    _add_file(
+    _add_raw_stored_file(
         db_session,
         thesis,
         uploader,
         role="attachment",
         filename="学生-机密_附件.pdf",
+        content=attachment_pdf_raw,
+    )
+    attachment_docx = _add_raw_stored_file(
+        db_session,
+        thesis,
+        uploader,
+        role="attachment",
+        filename="学生-机密_附件.docx",
+        content=attachment_docx_raw,
     )
 
     thesis_cancelled = _make_thesis(
@@ -685,6 +838,17 @@ def test_expert_assignments_are_blind_cancelled_denied_and_plagiarism_excluded(
         status=AssignmentStatus.CANCELLED.value,
     )
     db_session.commit()
+    # 确认测试准备的是带身份元数据的“旧/异常落盘原件”，避免误用已清理样本。
+    raw_pdf_reader = PdfReader(
+        io.BytesIO((Path(settings.storage_root) / main_file.object_key).read_bytes())
+    )
+    assert pdf_identity in json.dumps(
+        {str(k): str(v) for k, v in (raw_pdf_reader.metadata or {}).items()}
+    )
+    with zipfile.ZipFile(
+        io.BytesIO((Path(settings.storage_root) / attachment_docx.object_key).read_bytes())
+    ) as raw_docx:
+        assert docx_identity.encode() in raw_docx.read("docProps/core.xml")
     headers = _headers(client, expert.username)
 
     listed = client.get("/api/v1/expert/assignments", headers=headers)
@@ -744,11 +908,38 @@ def test_expert_assignments_are_blind_cancelled_denied_and_plagiarism_excluded(
     assert bundle.headers["content-type"].startswith("application/zip")
     with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
         names = archive.namelist()
-    assert len(names) == 2
+        main_zip_name = f"ANON-{thesis.id:06d}_main.pdf"
+        pdf_attachment_name = f"ANON-{thesis.id:06d}_attachment_1.pdf"
+        docx_attachment_name = f"ANON-{thesis.id:06d}_attachment_2.docx"
+        for name in names:
+            if name.endswith(".pdf"):
+                metadata = PdfReader(io.BytesIO(archive.read(name))).metadata or {}
+                metadata_text = json.dumps(
+                    {str(key): str(value) for key, value in metadata.items()}
+                )
+                assert pdf_identity not in metadata_text
+                assert "Student-PLAGIARISM-SECRET-2026" not in metadata_text
+                lowered_keys = {str(key).lower() for key in metadata}
+                assert not lowered_keys & {"/author", "/title", "/subject", "/creator"}
+        with zipfile.ZipFile(io.BytesIO(archive.read(docx_attachment_name))) as docx_zip:
+            for part_name in (
+                "docProps/core.xml",
+                "docProps/app.xml",
+                "word/comments.xml",
+                "word/people.xml",
+            ):
+                part_root = ET.fromstring(docx_zip.read(part_name))
+                values = [elem.text or "" for elem in part_root.iter()] + [
+                    value
+                    for elem in part_root.iter()
+                    for value in elem.attrib.values()
+                ]
+                assert all(docx_identity not in value for value in values), part_name
+            assert docx_identity.encode() not in docx_zip.read("word/document.xml")
+    assert len(names) == 3
     assert all("plagiarism" not in name and "查重" not in name for name in names)
     assert all("学生-机密" not in name for name in names)
-    assert f"ANON-{thesis.id:06d}_main.pdf" in names
-    assert any(name.endswith("_attachment_1.pdf") for name in names)
+    assert set(names) == {main_zip_name, pdf_attachment_name, docx_attachment_name}
 
     cancelled = client.get(
         f"/api/v1/expert/assignments/{cancelled_assignment.id}", headers=headers
@@ -2152,6 +2343,39 @@ def test_mysql8_concurrent_supplement_only_one_request_succeeds(
     assert len(conflicts) == 1, results
     assert conflicts[0].code == 40901
     db_session.expire_all()
+    added_assignment = db_session.get(
+        ReviewAssignment, successes[0]["added_assignment_ids"][0]
+    )
+    assert added_assignment is not None
+    losing_candidate = (
+        candidate4 if added_assignment.expert_user_id == candidate3.id else candidate3
+    )
+    assert db_session.scalar(
+        select(ReviewAssignment.id).where(
+            ReviewAssignment.thesis_id == thesis.id,
+            ReviewAssignment.expert_user_id == losing_candidate.id,
+        )
+    ) is None
+    round_audits = list(
+        db_session.scalars(
+            select(AuditLog).where(
+                AuditLog.resource_type == "thesis",
+                AuditLog.resource_id == str(thesis.id),
+                AuditLog.action.in_(("supplement_dispatch", "review_reassign")),
+            )
+        )
+    )
+    assert [row.action for row in round_audits] == ["supplement_dispatch"]
+    assert len(
+        list(
+            db_session.scalars(
+                select(Notification).where(
+                    Notification.related_thesis_id == thesis.id,
+                    Notification.category == "expert_dispatch",
+                )
+            )
+        )
+    ) == 1
     active_after = list(
         db_session.scalars(
             select(ReviewAssignment).where(
@@ -2162,6 +2386,419 @@ def test_mysql8_concurrent_supplement_only_one_request_succeeds(
     )
     assert len(active_after) == 2
     assert db_session.get(Thesis, thesis.id).status == "REVIEWING"
+
+    # 并发冲突结束后的普通顺序改派仍可正常执行，证明冲突判定不阻断合法后续操作。
+    sequential_worker = session_factory()
+    try:
+        sequential_result = service.reassign_assignment(
+            sequential_worker,
+            _current_user_for(leader1),
+            added_assignment.id,
+            ReassignRequest(
+                new_expert_user_id=losing_candidate.id,
+                reason="并发结束后的正常顺序改派",
+                due_days=7,
+            ),
+            {"path": "/sequential-reassign"},
+        )
+    finally:
+        sequential_worker.close()
+    assert sequential_result["new_expert_user_id"] == losing_candidate.id
+    db_session.rollback()
+    db_session.expire_all()
+    active_after_sequential = list(
+        db_session.scalars(
+            select(ReviewAssignment).where(
+                ReviewAssignment.thesis_id == thesis.id,
+                ReviewAssignment.status != "cancelled",
+            )
+        )
+    )
+    assert len(active_after_sequential) == 2
+    assert db_session.get(ReviewAssignment, added_assignment.id).status == "cancelled"
+
+
+def test_mysql8_concurrent_reassign_only_one_request_succeeds(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    school, college = _make_org(db_session, "SC-MYSQL-REASSIGN")
+    expert_school, _ = _make_org(db_session, "SC-MYSQL-REASSIGN-EXP")
+    uploader = _admin_uploader(db_session)
+    leader1 = _make_user(
+        db_session,
+        "mysql_reassign_leader_1",
+        role=UserRole.EXPERT_LEADER,
+        real_name="改派组长一",
+        organization="外部评审组",
+        is_external=True,
+    )
+    leader2 = _make_user(
+        db_session,
+        "mysql_reassign_leader_2",
+        role=UserRole.EXPERT_LEADER,
+        real_name="改派组长二",
+        organization="外部评审组",
+        is_external=True,
+    )
+    original1 = _make_user(
+        db_session,
+        "mysql_reassign_original_1",
+        school=expert_school,
+        real_name="原专家一",
+        organization="改派专家大学",
+    )
+    original2 = _make_user(
+        db_session,
+        "mysql_reassign_original_2",
+        school=expert_school,
+        real_name="原专家二",
+        organization="改派专家大学",
+    )
+    replacement3 = _make_user(
+        db_session,
+        "mysql_reassign_replacement_3",
+        school=expert_school,
+        real_name="改派候选三",
+        organization="改派专家大学",
+    )
+    replacement4 = _make_user(
+        db_session,
+        "mysql_reassign_replacement_4",
+        school=expert_school,
+        real_name="改派候选四",
+        organization="改派专家大学",
+    )
+    rubric, _ = _make_rubric(db_session)
+    thesis = _make_thesis(db_session, school, college, uploader, "MYSQL-REASSIGN-1", target=2)
+    assignment1 = _make_assignment(db_session, thesis, original1, leader1, rubric)
+    assignment2 = _make_assignment(db_session, thesis, original2, leader1, rubric)
+    db_session.commit()
+
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    barrier = threading.Barrier(2)
+
+    def _reassign(
+        leader: SysUser,
+        assignment_id: int,
+        replacement: SysUser,
+    ) -> dict | ConflictError | Exception:
+        worker = session_factory()
+        try:
+            # 两边都在锁前读取任务，建立相同旧快照，再竞争同一 theses 行锁。
+            worker.execute(
+                select(ReviewAssignment.id).where(ReviewAssignment.id == assignment_id)
+            )
+            barrier.wait(timeout=20)
+            return service.reassign_assignment(
+                worker,
+                _current_user_for(leader),
+                assignment_id,
+                ReassignRequest(
+                    new_expert_user_id=replacement.id,
+                    reason="并发改派验证",
+                    due_days=7,
+                ),
+                {"path": "/concurrent-reassign"},
+            )
+        except Exception as exc:
+            return exc
+        finally:
+            worker.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future3 = executor.submit(_reassign, leader1, assignment1.id, replacement3)
+        future4 = executor.submit(_reassign, leader2, assignment2.id, replacement4)
+        results = [future3.result(timeout=30), future4.result(timeout=30)]
+
+    successes = [item for item in results if isinstance(item, dict)]
+    conflicts = [item for item in results if isinstance(item, ConflictError)]
+    assert len(successes) == 1, results
+    assert len(conflicts) == 1, results
+    assert conflicts[0].code == 40901
+    db_session.expire_all()
+    assignments_after = list(
+        db_session.scalars(
+            select(ReviewAssignment).where(ReviewAssignment.thesis_id == thesis.id)
+        )
+    )
+    active_after = [row for row in assignments_after if row.status != "cancelled"]
+    cancelled_after = [row for row in assignments_after if row.status == "cancelled"]
+    assert len(active_after) == 2
+    assert {row.status for row in active_after} == {"pending"}
+    assert len(cancelled_after) == 1
+    assert cancelled_after[0].id == successes[0]["cancelled_assignment_id"]
+    winning_replacement_id = successes[0]["new_expert_user_id"]
+    losing_replacement_id = (
+        replacement4.id if winning_replacement_id == replacement3.id else replacement3.id
+    )
+    assert losing_replacement_id not in {row.expert_user_id for row in assignments_after}
+    audit_actions = [
+        row.action
+        for row in db_session.scalars(
+            select(AuditLog).where(
+                AuditLog.resource_type == "thesis",
+                AuditLog.resource_id == str(thesis.id),
+                AuditLog.action.in_(("supplement_dispatch", "review_reassign")),
+            )
+        )
+    ]
+    assert audit_actions == ["review_reassign"]
+    assert len(
+        list(
+            db_session.scalars(
+                select(Notification).where(
+                    Notification.related_thesis_id == thesis.id,
+                    Notification.category == "expert_dispatch",
+                )
+            )
+        )
+    ) == 1
+    assert len(
+        list(
+            db_session.scalars(
+                select(Notification).where(
+                    Notification.related_thesis_id == thesis.id,
+                    Notification.category == "assignment_revoked",
+                )
+            )
+        )
+    ) == 1
+
+
+def test_mysql8_concurrent_supplement_vs_reassign_only_one_request_succeeds(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    school, college = _make_org(db_session, "SC-MYSQL-MIXED")
+    expert_school, _ = _make_org(db_session, "SC-MYSQL-MIXED-EXP")
+    uploader = _admin_uploader(db_session)
+    leader1 = _make_user(
+        db_session,
+        "mysql_mixed_leader_1",
+        role=UserRole.EXPERT_LEADER,
+        real_name="混合组长一",
+        organization="外部评审组",
+        is_external=True,
+    )
+    leader2 = _make_user(
+        db_session,
+        "mysql_mixed_leader_2",
+        role=UserRole.EXPERT_LEADER,
+        real_name="混合组长二",
+        organization="外部评审组",
+        is_external=True,
+    )
+    pending_expert = _make_user(
+        db_session,
+        "mysql_mixed_pending",
+        school=expert_school,
+        real_name="待交原专家",
+        organization="混合场景大学",
+    )
+    cancelled_expert = _make_user(
+        db_session,
+        "mysql_mixed_cancelled",
+        school=expert_school,
+        real_name="已撤单专家",
+        organization="混合场景大学",
+    )
+    supplement_candidate = _make_user(
+        db_session,
+        "mysql_mixed_supplement",
+        school=expert_school,
+        real_name="补派候选专家",
+        organization="混合场景大学",
+    )
+    reassign_candidate = _make_user(
+        db_session,
+        "mysql_mixed_reassign",
+        school=expert_school,
+        real_name="改派候选专家",
+        organization="混合场景大学",
+    )
+    rubric, _ = _make_rubric(db_session)
+    thesis = _make_thesis(db_session, school, college, uploader, "MYSQL-MIXED-1", target=2)
+    pending_assignment = _make_assignment(
+        db_session,
+        thesis,
+        pending_expert,
+        leader1,
+        rubric,
+        status=AssignmentStatus.PENDING.value,
+    )
+    _make_assignment(
+        db_session,
+        thesis,
+        cancelled_expert,
+        leader1,
+        rubric,
+        status=AssignmentStatus.CANCELLED.value,
+    )
+    db_session.commit()
+
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    barrier = threading.Barrier(2)
+
+    def _supplement() -> dict | ConflictError | Exception:
+        worker = session_factory()
+        try:
+            worker.execute(select(Thesis.id).where(Thesis.id == thesis.id))
+            barrier.wait(timeout=20)
+            return service.supplement_dispatch(
+                worker,
+                _current_user_for(leader1),
+                thesis.id,
+                SupplementDispatchRequest(
+                    expert_user_ids=[supplement_candidate.id],
+                    due_days=7,
+                ),
+                {"path": "/mixed-concurrent-supplement"},
+            )
+        except Exception as exc:
+            return exc
+        finally:
+            worker.close()
+
+    def _reassign() -> dict | ConflictError | Exception:
+        worker = session_factory()
+        try:
+            worker.execute(
+                select(ReviewAssignment.id).where(
+                    ReviewAssignment.id == pending_assignment.id
+                )
+            )
+            barrier.wait(timeout=20)
+            return service.reassign_assignment(
+                worker,
+                _current_user_for(leader2),
+                pending_assignment.id,
+                ReassignRequest(
+                    new_expert_user_id=reassign_candidate.id,
+                    reason="补派改派并发验证",
+                    due_days=7,
+                ),
+                {"path": "/mixed-concurrent-reassign"},
+            )
+        except Exception as exc:
+            return exc
+        finally:
+            worker.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        supplement_future = executor.submit(_supplement)
+        reassign_future = executor.submit(_reassign)
+        results = [
+            supplement_future.result(timeout=30),
+            reassign_future.result(timeout=30),
+        ]
+
+    successes = [item for item in results if isinstance(item, dict)]
+    conflicts = [item for item in results if isinstance(item, ConflictError)]
+    assert len(successes) == 1, results
+    assert len(conflicts) == 1, results
+    assert conflicts[0].code == 40901
+    winner = successes[0]
+    assert ("added_assignment_ids" in winner) != ("cancelled_assignment_id" in winner)
+    db_session.expire_all()
+    assignments_after = list(
+        db_session.scalars(
+            select(ReviewAssignment).where(ReviewAssignment.thesis_id == thesis.id)
+        )
+    )
+    active_after = [row for row in assignments_after if row.status != "cancelled"]
+    assert db_session.get(Thesis, thesis.id).status == "REVIEWING"
+    audit_actions = [
+        row.action
+        for row in db_session.scalars(
+            select(AuditLog).where(
+                AuditLog.resource_type == "thesis",
+                AuditLog.resource_id == str(thesis.id),
+                AuditLog.action.in_(("supplement_dispatch", "review_reassign")),
+            )
+        )
+    ]
+    assert len(audit_actions) == 1
+
+    if "added_assignment_ids" in winner:
+        # 补派获胜，改派必须整笔回滚：原任务保持 pending、无新任务、无撤单通知。
+        assert len(active_after) == 2
+        assert {row.status for row in active_after} == {"pending"}
+        assert audit_actions == ["supplement_dispatch"]
+        original = db_session.get(ReviewAssignment, pending_assignment.id)
+        assert original is not None and original.status == "pending"
+        assert original.revoked_at is None
+        assert reassign_candidate.id not in {row.expert_user_id for row in assignments_after}
+        assert {supplement_candidate.id} <= {row.expert_user_id for row in active_after}
+        notes = list(
+            db_session.scalars(
+                select(Notification).where(Notification.related_thesis_id == thesis.id)
+            )
+        )
+        assert {row.recipient_user_id for row in notes} == {supplement_candidate.id}
+    else:
+        # 改派获胜，补派必须整笔回滚：无补派任务、无补派通知。
+        assert len(active_after) == 1
+        assert {row.status for row in active_after} == {"pending"}
+        assert audit_actions == ["review_reassign"]
+        original = db_session.get(ReviewAssignment, pending_assignment.id)
+        assert original is not None and original.status == "cancelled"
+        assert supplement_candidate.id not in {row.expert_user_id for row in assignments_after}
+        assert {reassign_candidate.id} <= {row.expert_user_id for row in active_after}
+        dispatch_notes = list(
+            db_session.scalars(
+                select(Notification).where(
+                    Notification.related_thesis_id == thesis.id,
+                    Notification.category == "expert_dispatch",
+                )
+            )
+        )
+        assert [row.recipient_user_id for row in dispatch_notes] == [reassign_candidate.id]
+        assert supplement_candidate.id not in {
+            row.recipient_user_id for row in dispatch_notes
+        }
+        # 改派不增加有效人数；改派完成后的普通顺序补派应能正常填补剩余 1 个缺额。
+        sequential_worker = session_factory()
+        try:
+            sequential_result = service.supplement_dispatch(
+                sequential_worker,
+                _current_user_for(leader1),
+                thesis.id,
+                SupplementDispatchRequest(
+                    expert_user_ids=[supplement_candidate.id],
+                    due_days=7,
+                ),
+                {"path": "/sequential-supplement-after-reassign"},
+            )
+        finally:
+            sequential_worker.close()
+        assert sequential_result["active_expert_count"] == 2
+        db_session.rollback()
+        db_session.expire_all()
+        final_active = list(
+            db_session.scalars(
+                select(ReviewAssignment).where(
+                    ReviewAssignment.thesis_id == thesis.id,
+                    ReviewAssignment.status != "cancelled",
+                )
+            )
+        )
+        assert len(final_active) == 2
+        assert {row.status for row in final_active} == {"pending"}
 
 
 def test_expert_and_leader_cross_role_endpoints_return_403(

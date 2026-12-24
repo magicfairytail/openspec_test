@@ -47,10 +47,15 @@ from app.core.security import (
     mask_phone,
 )
 from app.core.state_machine import SYSTEM_ACTOR_ROLE
-from app.core.storage import ZipEntrySpec, get_storage, strip_pdf_metadata
+from app.core.storage import (
+    ZipEntrySpec,
+    build_thesis_zip_stream,
+    get_storage,
+    strip_pdf_metadata,
+)
 from app.core.verification import issue_verification_code, verify_and_consume_code
 from app.db.base import utcnow
-from app.models.governance import SchoolFeedback
+from app.models.governance import AuditLog, SchoolFeedback
 from app.models.org_user import ExpertProfile, School, SysUser
 from app.models.review import (
     ReviewAssignment,
@@ -90,6 +95,7 @@ LEADER_ALWAYS_BLOCKED_STATUSES = frozenset(
         ThesisStatus.SAMPLED.value,
     }
 )
+ROUND_MUTATION_AUDIT_ACTIONS = ("supplement_dispatch", "review_reassign")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_RE = re.compile(r"^1[3-9]\d{9}$")
 
@@ -217,6 +223,7 @@ def _serialize_profile(db: Session, user: SysUser) -> dict[str, Any]:
         "school_id": school_id,
         "school_name": school_name,
         "is_external": bool(profile.is_external) if profile is not None else False,
+        "bank_name": None if is_leader else ((profile.bank_name if profile else "") or ""),
         "bank_card_masked": None if is_leader else mask_bank_card(bank_plain),
         "id_card_masked": None if is_leader else mask_id_card(id_plain),
         "phone_masked": mask_phone(decrypt_sensitive(user.phone_enc)),
@@ -698,9 +705,23 @@ def preview_assignment_pdf(
 
 
 def _download_response_from_entries(
-    entries: list[ZipEntrySpec], *, filename: str, inline: bool = False
+    entries: list[ZipEntrySpec],
+    *,
+    filename: str,
+    inline: bool = False,
+    blind_mode: bool = False,
+    thesis_code: str | None = None,
 ) -> Response:
-    zip_buffer = get_storage().build_zip_stream(entries)
+    storage = get_storage()
+    if blind_mode:
+        zip_buffer = build_thesis_zip_stream(
+            storage,
+            entries,
+            blind_mode=True,
+            thesis_code=thesis_code,
+        )
+    else:
+        zip_buffer = storage.build_zip_stream(entries)
     zip_buffer.seek(0)
 
     def _iter_chunks():
@@ -748,7 +769,10 @@ def download_assignment_bundle(
     if not entries:
         raise NotFoundError("无可打包的盲审文件")
     return _download_response_from_entries(
-        entries, filename=f"{_anonymous_code(thesis)}_blind_bundle.zip"
+        entries,
+        filename=f"{_anonymous_code(thesis)}_blind_bundle.zip",
+        blind_mode=True,
+        thesis_code=_anonymous_code(thesis),
     )
 
 
@@ -1462,6 +1486,43 @@ def _current_round_no(db: Session, thesis_id: int) -> int:
     return int(value) if value is not None else 1
 
 
+def _round_mutation_marker(db: Session, thesis_id: int) -> int:
+    """在等待 theses 行锁前记录请求快照中的最近补派/改派审计序号。"""
+    latest_id = db.scalar(
+        select(AuditLog.id)
+        .where(
+            AuditLog.resource_type == "thesis",
+            AuditLog.resource_id == str(thesis_id),
+            AuditLog.action.in_(ROUND_MUTATION_AUDIT_ACTIONS),
+        )
+        .order_by(AuditLog.id.desc())
+        .limit(1)
+    )
+    return int(latest_id or 0)
+
+
+def _assert_no_overlapping_round_mutation(
+    db: Session, thesis_id: int, marker_before_lock: int
+) -> None:
+    """行锁后以当前读检测重叠补派/改派；顺序请求会在锁前看到已提交审计序号。"""
+    latest_id = db.scalar(
+        select(AuditLog.id)
+        .where(
+            AuditLog.resource_type == "thesis",
+            AuditLog.resource_id == str(thesis_id),
+            AuditLog.action.in_(ROUND_MUTATION_AUDIT_ACTIONS),
+        )
+        .order_by(AuditLog.id.desc())
+        .with_for_update()
+        .limit(1)
+    )
+    if latest_id is not None and int(latest_id) > marker_before_lock:
+        raise ConflictError(
+            "检测到同一论文的并发补派或改派，当前请求未生效，请刷新后重试",
+            code=40901,
+        )
+
+
 def _reactivate_or_create_assignment(
     db: Session,
     *,
@@ -1686,6 +1747,7 @@ def supplement_dispatch(
     expert_ids = list(req.expert_user_ids)
     if len(expert_ids) != len(set(expert_ids)):
         raise BadRequestError("补充派发专家不能重复", code=40000)
+    mutation_marker = _round_mutation_marker(db, thesis_id)
     try:
         # 必须先获得论文行锁，再统计缺额，禁止使用锁前快照。
         thesis = db.scalar(
@@ -1698,6 +1760,7 @@ def supplement_dispatch(
             raise NotFoundError("论文不存在")
         if thesis.status != ThesisStatus.REVIEWING.value:
             raise ConflictError("仅评审中的论文允许缺额补派", code=40901)
+        _assert_no_overlapping_round_mutation(db, thesis.id, mutation_marker)
         round_no = _current_round_no(db, thesis.id)
         round_assignments = list(
             db.scalars(
@@ -1858,6 +1921,7 @@ def reassign_assignment(
     if meta is None:
         raise NotFoundError("评审任务不存在")
     thesis_id = int(meta.thesis_id)
+    mutation_marker = _round_mutation_marker(db, thesis_id)
     try:
         thesis = db.scalar(
             select(Thesis)
@@ -1869,6 +1933,7 @@ def reassign_assignment(
             raise NotFoundError("论文不存在")
         if thesis.status != ThesisStatus.REVIEWING.value:
             raise ConflictError("仅评审中的论文允许收回改派", code=40901)
+        _assert_no_overlapping_round_mutation(db, thesis.id, mutation_marker)
         old_assignment = db.scalar(
             select(ReviewAssignment)
             .where(ReviewAssignment.id == assignment_id)
@@ -1946,8 +2011,8 @@ def reassign_assignment(
             db,
             current_user,
             "review_reassign",
-            "review_assignment",
-            str(assignment_id),
+            "thesis",
+            str(thesis.id),
             {
                 "thesis_id": thesis.id,
                 "round_no": old_assignment.round_no,

@@ -14,7 +14,7 @@ export interface ExpertProfile {
   school_id: number | null
   school_name: string | null
   is_external: boolean
-  bank_name?: string
+  bank_name: string | null
   bank_card_masked: string | null
   id_card_masked: string | null
   phone_masked: string | null
