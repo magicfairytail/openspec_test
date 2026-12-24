@@ -1,0 +1,2193 @@
+"""专家与专家组组长端契约、双盲、并发锁与脱敏反馈回归测试。"""
+
+from __future__ import annotations
+
+import io
+import json
+import threading
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from reportlab.pdfgen import canvas
+from sqlalchemy import select
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.config import get_settings
+from app.core.deps import CurrentUser
+from app.core.enums import AssignmentStatus, ReviewType, ThesisStatus, UserRole
+from app.core.exceptions import ConflictError
+from app.core.security import (
+    decrypt_sensitive,
+    email_hash_for,
+    encrypt_email,
+    encrypt_sensitive,
+    hash_password,
+    hmac_index,
+)
+from app.core.storage import get_storage
+from app.db.base import utcnow
+from app.db.seed import DEFAULT_DEV_PASSWORD
+from app.models.governance import Notification, SchoolFeedback
+from app.models.org_user import College, ExpertProfile, School, SysUser
+from app.models.review import (
+    ReviewAssignment,
+    ReviewItemScore,
+    ReviewRecord,
+    ReviewRubric,
+    ReviewRubricItem,
+)
+from app.models.thesis import Thesis, ThesisFile
+from app.modules.expert import service
+from app.modules.expert.schemas import (
+    ReviewDraftRequest,
+    ReviewItemScoreInput,
+    SupplementDispatchRequest,
+)
+
+
+def _password_hash() -> str:
+    return hash_password(DEFAULT_DEV_PASSWORD)
+
+
+PASSWORD_HASH = _password_hash()
+
+
+def _headers(tc: TestClient, username: str) -> dict[str, str]:
+    response = tc.post(
+        "/api/v1/auth/login",
+        json={
+            "account": username,
+            "password": DEFAULT_DEV_PASSWORD,
+            "remember_me": False,
+        },
+    )
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['data']['access_token']}"}
+
+
+def _make_org(db: Session, code: str, *, city_code: str = "510100") -> tuple[School, College]:
+    school = School(
+        school_code=code,
+        school_name=f"测试高校-{code}",
+        city_code=city_code,
+        province="四川省",
+        city_address="",
+        profile_completed=True,
+        status=1,
+    )
+    db.add(school)
+    db.flush()
+    college = College(
+        school_id=school.id,
+        college_code=f"C-{code}",
+        college_name=f"测试学院-{code}",
+        status=1,
+    )
+    db.add(college)
+    db.flush()
+    return school, college
+
+
+def _make_user(
+    db: Session,
+    username: str,
+    *,
+    role: UserRole = UserRole.EXPERT,
+    school: School | None = None,
+    college: College | None = None,
+    real_name: str = "测试人员",
+    organization: str = "测试机构",
+    major_field: str = "计算机科学与技术",
+    is_external: bool | None = None,
+    profile_completed: bool = True,
+    bank_card: str | None = None,
+    bank_name: str = "",
+    id_card: str | None = None,
+    phone: str | None = None,
+    email: str | None = None,
+) -> SysUser:
+    phone_hash = hmac_index(phone) if phone else None
+    email_enc = encrypt_email(email)[0] if email else None
+    email_hash = email_hash_for(email) if email else None
+    user = SysUser(
+        username=username,
+        phone_enc=encrypt_sensitive(phone) if phone else None,
+        phone_hash=phone_hash,
+        email_enc=email_enc,
+        email_hash=email_hash,
+        password_hash=PASSWORD_HASH,
+        role=role.value,
+        school_id=school.id if school else None,
+        college_id=college.id if college else None,
+        real_name=real_name,
+        is_first_login=False,
+        must_change_password=False,
+        status=1,
+    )
+    db.add(user)
+    db.flush()
+    resolved_external = (
+        is_external
+        if is_external is not None
+        else school is None
+    )
+    profile = ExpertProfile(
+        user_id=user.id,
+        real_name=real_name,
+        organization=organization,
+        school_id=school.id if school else None,
+        is_external=resolved_external,
+        title="教授" if profile_completed else "",
+        major_field=major_field,
+        bank_card_enc=encrypt_sensitive(bank_card) if bank_card else None,
+        bank_name=bank_name,
+        id_card_enc=encrypt_sensitive(id_card) if id_card else None,
+        id_card_hash=hmac_index(id_card) if id_card else None,
+        profile_completed=profile_completed,
+    )
+    db.add(profile)
+    db.flush()
+    return user
+
+
+def _make_thesis(
+    db: Session,
+    school: School,
+    college: College,
+    uploader: SysUser,
+    code: str,
+    *,
+    status: str = ThesisStatus.REVIEWING.value,
+    discipline_category: str = "通用本科类",
+    major: str = "计算机科学与技术",
+    target: int = 2,
+    feedback_version: int = 0,
+    review_type: str = ReviewType.INITIAL.value,
+    title: str | None = None,
+) -> Thesis:
+    thesis = Thesis(
+        thesis_code=code,
+        school_id=school.id,
+        college_id=college.id,
+        uploader_user_id=uploader.id,
+        title=title or f"匿名测试论文-{code}",
+        department="计算机学院",
+        major=major,
+        class_name="计科1班",
+        student_name=f"学生-{code}",
+        student_no=f"SN-{code}",
+        abstract="摘要内容",
+        status=status,
+        review_type=review_type,
+        discipline_category=discipline_category,
+        supervisor=f"导师-{code}",
+        current_round_target_experts=target,
+        feedback_version=feedback_version,
+        feedback_pushed=False,
+    )
+    db.add(thesis)
+    db.flush()
+    return thesis
+
+
+def _make_rubric(
+    db: Session,
+    *,
+    discipline: str = "通用本科类",
+    max_score: Decimal = Decimal("100.00"),
+    pass_score: Decimal = Decimal("60.00"),
+    thresholds: dict[str, int] | None = None,
+    item_scores: list[Decimal] | None = None,
+    status: int = 1,
+) -> tuple[ReviewRubric, list[ReviewRubricItem]]:
+    item_scores = item_scores or [max_score]
+    rubric = ReviewRubric(
+        rubric_name=f"{discipline}模板",
+        discipline_category=discipline,
+        max_score=max_score,
+        special_grade_rule_json="{}",
+        pass_score=pass_score,
+        grade_thresholds_json=json.dumps(
+            thresholds or {"A": 90, "B": 75, "C": 60, "D": 0},
+            ensure_ascii=False,
+        ),
+        version=1,
+        is_default=True,
+        status=status,
+    )
+    db.add(rubric)
+    db.flush()
+    items: list[ReviewRubricItem] = []
+    for index, item_score in enumerate(item_scores):
+        item = ReviewRubricItem(
+            rubric_id=rubric.id,
+            level1_name="论文质量",
+            level1_weight=max_score,
+            level2_name=f"评审要素{index + 1}",
+            level2_description=f"要素说明{index + 1}",
+            max_score=item_score,
+            sort_order=index,
+        )
+        db.add(item)
+        items.append(item)
+    db.flush()
+    return rubric, items
+
+
+def _make_assignment(
+    db: Session,
+    thesis: Thesis,
+    expert: SysUser,
+    leader: SysUser,
+    rubric: ReviewRubric,
+    *,
+    round_no: int = 1,
+    status: str = AssignmentStatus.PENDING.value,
+    due_at=None,
+) -> ReviewAssignment:
+    now = utcnow()
+    assignment = ReviewAssignment(
+        thesis_id=thesis.id,
+        expert_user_id=expert.id,
+        assigned_by=leader.id,
+        dispatch_mode="manual",
+        review_type=thesis.review_type,
+        round_no=round_no,
+        status=status,
+        assigned_at=now,
+        rubric_id=rubric.id,
+        due_at=due_at or now + timedelta(days=7),
+    )
+    db.add(assignment)
+    db.flush()
+    return assignment
+
+
+def _pdf_bytes(text: str = "anonymous paper") -> bytes:
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer)
+    pdf.drawString(72, 720, text)
+    pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()
+
+
+def _add_file(
+    db: Session,
+    thesis: Thesis,
+    uploader: SysUser,
+    *,
+    role: str,
+    filename: str,
+    content: bytes | None = None,
+    version: int = 1,
+) -> ThesisFile:
+    content = content or _pdf_bytes(filename)
+    meta = get_storage().save(
+        filename,
+        content,
+        mime_type="application/pdf",
+        file_role=role,
+    )
+    row = ThesisFile(
+        thesis_id=thesis.id,
+        file_role=role,
+        original_name=filename,
+        object_key=meta.object_key,
+        mime_type=meta.mime_type,
+        file_size=meta.file_size,
+        sha256=meta.sha256,
+        uploaded_by=uploader.id,
+        version=version,
+        is_current=True,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _review_payload(
+    items: list[ReviewRubricItem],
+    scores: list[Decimal | int | float],
+    *,
+    comment: str = "论文结构完整、论证充分、研究方法规范，符合本科毕业论文质量要求。",
+    veto_political: bool = False,
+    veto_academic: bool = False,
+    veto_reason: str | None = None,
+    extra: dict | None = None,
+) -> dict:
+    payload = {
+        "veto_political": veto_political,
+        "veto_academic": veto_academic,
+        "veto_reason": veto_reason,
+        "comment": comment,
+        "item_scores": [
+            {
+                "rubric_item_id": item.id,
+                "score": float(score),
+                "remark": "",
+            }
+            for item, score in zip(items, scores, strict=False)
+        ],
+    }
+    if extra:
+        payload.update(extra)
+    return payload
+
+
+def _admin_uploader(db: Session) -> SysUser:
+    return _make_user(
+        db,
+        "uploader_admin",
+        role=UserRole.INSTITUTE_ADMIN,
+        real_name="上传管理员",
+    )
+
+
+def _current_user_for(user: SysUser) -> CurrentUser:
+    return CurrentUser(
+        id=user.id,
+        username=user.username,
+        real_name=user.real_name,
+        role=UserRole(user.role),
+        school_id=user.school_id,
+        school_name=None,
+        college_id=user.college_id,
+        college_name=None,
+        phone_masked=None,
+        email_masked=None,
+        is_first_login=False,
+        must_change_password=False,
+        onboarding_required_type=None,
+    )
+
+
+# ---------------- 档案、最小必要采集与安全换绑 ----------------
+
+
+def test_role_specific_onboarding_forbidden_settlement_and_readonly_school(
+    client: TestClient, db_session: Session
+) -> None:
+    school_a, _ = _make_org(db_session, "SC-PROFILE-A")
+    school_b, _ = _make_org(db_session, "SC-PROFILE-B")
+    ext_leader = _make_user(
+        db_session,
+        "ext_leader",
+        role=UserRole.EXPERT_LEADER,
+        school=None,
+        real_name="校外组长",
+        organization="",
+        is_external=True,
+        profile_completed=False,
+    )
+    expert_new = _make_user(
+        db_session,
+        "expert_new",
+        role=UserRole.EXPERT,
+        school=school_a,
+        real_name="新进专家",
+        organization="",
+        profile_completed=False,
+    )
+    expert_dup = _make_user(
+        db_session,
+        "expert_dup",
+        role=UserRole.EXPERT,
+        school=school_a,
+        real_name="重复证件专家",
+        organization="",
+        profile_completed=False,
+    )
+    expert_normal = _make_user(
+        db_session,
+        "expert_normal",
+        role=UserRole.EXPERT,
+        school=school_a,
+        real_name="已建档专家",
+        organization="成都专家测试大学",
+        bank_card="6222000011112222",
+        bank_name="测试银行",
+        id_card="510101199001011111",
+        phone="13811112222",
+        email="normal@example.com",
+    )
+    db_session.commit()
+
+    leader_headers = _headers(client, ext_leader.username)
+    onboarding = client.post(
+        "/api/v1/expert/onboarding",
+        headers=leader_headers,
+        json={
+            "real_name": "校外组长",
+            "organization": "独立评审组织",
+            "title": "教授",
+            "major_field": "计算机科学与技术",
+        },
+    )
+    assert onboarding.status_code == 200, onboarding.text
+    assert onboarding.json()["data"]["profile_completed"] is True
+    assert onboarding.json()["data"]["bank_card_masked"] is None
+    assert onboarding.json()["data"]["id_card_masked"] is None
+
+    forbidden_leader = client.put(
+        "/api/v1/expert/profile",
+        headers=leader_headers,
+        json={"bank_card": "6222000033334444"},
+    )
+    assert forbidden_leader.status_code == 422
+    assert forbidden_leader.json()["code"] == 42200
+    forbidden_id = client.put(
+        "/api/v1/expert/profile",
+        headers=leader_headers,
+        json={"id_card": "510101199001012222"},
+    )
+    assert forbidden_id.status_code == 422
+
+    expert_headers = _headers(client, expert_new.username)
+    missing_settlement = client.post(
+        "/api/v1/expert/onboarding",
+        headers=expert_headers,
+        json={
+            "real_name": "新进专家",
+            "organization": "普通专家单位",
+            "title": "副教授",
+            "major_field": "计算机科学与技术",
+        },
+    )
+    assert missing_settlement.status_code == 422
+    assert missing_settlement.json()["code"] == 42200
+    completed = client.post(
+        "/api/v1/expert/onboarding",
+        headers=expert_headers,
+        json={
+            "real_name": "新进专家",
+            "organization": "普通专家单位",
+            "title": "副教授",
+            "major_field": "计算机科学与技术",
+            "bank_card": "6222000099998888",
+            "bank_name": "测试银行",
+            "id_card": "510101199202023333",
+        },
+    )
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["data"]["bank_card_masked"] == "6222********8888"
+    assert "6222000099998888" not in json.dumps(completed.json())
+
+    dup_headers = _headers(client, expert_dup.username)
+    duplicate = client.post(
+        "/api/v1/expert/onboarding",
+        headers=dup_headers,
+        json={
+            "real_name": "重复证件专家",
+            "organization": "普通专家单位",
+            "title": "讲师",
+            "major_field": "计算机科学与技术",
+            "bank_card": "6222000010101010",
+            "bank_name": "测试银行",
+            "id_card": "510101199202023333",
+        },
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["code"] == 40900
+
+    normal_headers = _headers(client, expert_normal.username)
+    tamper_school = client.put(
+        "/api/v1/expert/profile",
+        headers=normal_headers,
+        json={"real_name": "已建档专家", "school_id": school_b.id},
+    )
+    assert tamper_school.status_code == 422
+    assert tamper_school.json()["code"] == 42200
+    tamper_external = client.put(
+        "/api/v1/expert/profile",
+        headers=normal_headers,
+        json={"is_external": True},
+    )
+    assert tamper_external.status_code == 422
+    profile = client.get("/api/v1/expert/profile", headers=normal_headers)
+    assert profile.status_code == 200
+    profile_json = json.dumps(profile.json(), ensure_ascii=False)
+    assert "6222000011112222" not in profile_json
+    assert "510101199001011111" not in profile_json
+    assert "13811112222" not in profile_json
+    assert "normal@example.com" not in profile_json.lower()
+
+
+def test_contact_binding_one_time_code_replay_and_sms_no_downgrade(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    school, college = _make_org(db_session, "SC-BIND")
+    expert = _make_user(
+        db_session,
+        "bind_expert",
+        school=school,
+        real_name="换绑专家",
+        organization="换绑专家组织",
+        bank_card="6222333344445555",
+        bank_name="测试银行",
+        id_card="510101198808088888",
+        phone="13812345678",
+        email="old@example.com",
+    )
+    _make_user(
+        db_session,
+        "jwc_bind",
+        role=UserRole.ACADEMIC_AFFAIRS,
+        school=school,
+        college=college,
+        real_name="教务处换绑测试",
+    )
+    db_session.commit()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "verification_provider", "mock")
+    monkeypatch.setattr(settings, "mock_verification_code", "123456")
+    headers = _headers(client, expert.username)
+
+    sent = client.post(
+        "/api/v1/expert/profile/send-bind-code",
+        headers=headers,
+        json={"channel": "email", "target": "New.Bind@Example.com"},
+    )
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["data"]["ttl_seconds"] == 300
+    bound = client.post(
+        "/api/v1/expert/profile/bind-contact",
+        headers=headers,
+        json={
+            "channel": "email",
+            "target": "New.Bind@Example.com",
+            "code": "123456",
+        },
+    )
+    assert bound.status_code == 200, bound.text
+    assert bound.json()["data"]["email_masked"] == "n***@example.com"
+    db_session.expire_all()
+    refreshed = db_session.scalar(select(SysUser).where(SysUser.id == expert.id))
+    assert refreshed is not None
+    assert decrypt_sensitive(refreshed.email_enc) == "new.bind@example.com"
+    assert refreshed.email_hash == email_hash_for("new.bind@example.com")
+    replay = client.post(
+        "/api/v1/expert/profile/bind-contact",
+        headers=headers,
+        json={
+            "channel": "email",
+            "target": "New.Bind@Example.com",
+            "code": "123456",
+        },
+    )
+    assert replay.status_code == 400
+    assert replay.json()["code"] == 40000
+
+    monkeypatch.setattr(settings, "sms_provider", "none")
+    sms_fail = client.post(
+        "/api/v1/expert/profile/send-bind-code",
+        headers=headers,
+        json={"channel": "sms", "target": "13987654321"},
+    )
+    assert sms_fail.status_code in (400, 503)
+    assert sms_fail.json()["code"] in (40000, 50300)
+    db_session.expire_all()
+    unchanged = db_session.scalar(select(SysUser).where(SysUser.id == expert.id))
+    assert unchanged is not None
+    assert decrypt_sensitive(unchanged.phone_enc) == "13812345678"
+    assert unchanged.phone_hash == hmac_index("13812345678")
+
+
+# ---------------- 真双盲、PDF 与匿名 ZIP ----------------
+
+
+def test_expert_assignments_are_blind_cancelled_denied_and_plagiarism_excluded(
+    client: TestClient,
+    db_session: Session,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_root", str(tmp_path / "uploads"))
+    school, college = _make_org(db_session, "SC-BLIND")
+    uploader = _admin_uploader(db_session)
+    leader = _make_user(
+        db_session,
+        "blind_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="双盲组长",
+        organization="外部评审组",
+        is_external=True,
+    )
+    expert = _make_user(
+        db_session,
+        "blind_expert",
+        school=None,
+        real_name="盲审专家甲",
+        organization="独立专家机构",
+        is_external=True,
+    )
+    other_expert = _make_user(
+        db_session,
+        "blind_expert_other",
+        school=None,
+        real_name="盲审专家乙",
+        organization="另一独立机构",
+        is_external=True,
+    )
+    rubric, items = _make_rubric(db_session)
+    thesis = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "BLIND-1",
+        status=ThesisStatus.REVIEWING.value,
+    )
+    assignment = _make_assignment(db_session, thesis, expert, leader, rubric)
+    other_assignment = _make_assignment(db_session, thesis, other_expert, leader, rubric)
+    _add_file(
+        db_session,
+        thesis,
+        uploader,
+        role="main_thesis",
+        filename="学生-机密_主文档.pdf",
+    )
+    _add_file(
+        db_session,
+        thesis,
+        uploader,
+        role="plagiarism_report",
+        filename="查重报告-绝密.pdf",
+    )
+    _add_file(
+        db_session,
+        thesis,
+        uploader,
+        role="attachment",
+        filename="学生-机密_附件.pdf",
+    )
+
+    thesis_cancelled = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "BLIND-CANCELLED",
+        status=ThesisStatus.REVIEWING.value,
+    )
+    cancelled_assignment = _make_assignment(
+        db_session,
+        thesis_cancelled,
+        expert,
+        leader,
+        rubric,
+        status=AssignmentStatus.CANCELLED.value,
+    )
+    db_session.commit()
+    headers = _headers(client, expert.username)
+
+    listed = client.get("/api/v1/expert/assignments", headers=headers)
+    assert listed.status_code == 200, listed.text
+    data = listed.json()["data"]
+    assert data["total"] == 1
+    assert data["items"][0]["assignment_id"] == assignment.id
+    serialized = json.dumps(listed.json(), ensure_ascii=False)
+    for forbidden in (
+        "school_name",
+        "college_name",
+        "student_name",
+        "student_no",
+        "supervisor",
+        "学生-机密",
+        "导师-BLIND-1",
+        "测试高校-SC-BLIND",
+        "plagiarism_report",
+    ):
+        assert forbidden not in serialized
+
+    detail = client.get(
+        f"/api/v1/expert/assignments/{assignment.id}", headers=headers
+    )
+    assert detail.status_code == 200, detail.text
+    detail_data = detail.json()["data"]
+    assert detail_data["draft"]["submitted_at"] is None
+    assert detail_data["draft"]["total_score"] is None
+    assert detail_data["draft"]["grade"] is None
+    assert len(detail_data["rubric"]["items"]) == len(items)
+    detail_json = json.dumps(detail.json(), ensure_ascii=False)
+    for forbidden in (
+        "school_name",
+        "college_name",
+        "student_name",
+        "student_no",
+        "supervisor",
+        "学生-机密",
+    ):
+        assert forbidden not in detail_json
+
+    preview = client.get(
+        f"/api/v1/expert/assignments/{assignment.id}/preview-pdf",
+        headers=headers,
+    )
+    assert preview.status_code == 200
+    assert preview.headers["content-type"].startswith("application/pdf")
+    assert f"ANON-{thesis.id:06d}_main.pdf" in preview.headers["content-disposition"]
+    assert preview.content.startswith(b"%PDF")
+    assert b"Author" not in preview.content
+
+    bundle = client.get(
+        f"/api/v1/expert/assignments/{assignment.id}/download-bundle",
+        headers=headers,
+    )
+    assert bundle.status_code == 200, bundle.text
+    assert bundle.headers["content-type"].startswith("application/zip")
+    with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+        names = archive.namelist()
+    assert len(names) == 2
+    assert all("plagiarism" not in name and "查重" not in name for name in names)
+    assert all("学生-机密" not in name for name in names)
+    assert f"ANON-{thesis.id:06d}_main.pdf" in names
+    assert any(name.endswith("_attachment_1.pdf") for name in names)
+
+    cancelled = client.get(
+        f"/api/v1/expert/assignments/{cancelled_assignment.id}", headers=headers
+    )
+    assert cancelled.status_code == 403
+    assert cancelled.json()["code"] == 40300
+    other = client.get(
+        f"/api/v1/expert/assignments/{other_assignment.id}", headers=headers
+    )
+    assert other.status_code == 403
+    assert other.json()["code"] == 40300
+
+
+# ---------------- 草稿、否决、权威重算与汇总 ----------------
+
+
+def test_draft_restore_submit_validation_and_authoritative_score(
+    client: TestClient,
+    db_session: Session,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_root", str(tmp_path / "uploads"))
+    school, college = _make_org(db_session, "SC-SCORE")
+    other_school, _ = _make_org(db_session, "SC-EXPERT-ORG")
+    uploader = _admin_uploader(db_session)
+    leader = _make_user(
+        db_session,
+        "score_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="评分组长",
+        organization="外部评审组",
+        is_external=True,
+    )
+    expert = _make_user(
+        db_session,
+        "score_expert",
+        school=other_school,
+        real_name="欧阳教授",
+        organization="成都专家测试大学",
+        bank_card="6222444455556666",
+        bank_name="测试银行",
+        id_card="510101197707077777",
+    )
+    expert2 = _make_user(
+        db_session,
+        "score_expert_2",
+        school=other_school,
+        real_name="第二位专家",
+        organization="第二专家大学",
+    )
+    rubric, items = _make_rubric(
+        db_session,
+        item_scores=[
+            Decimal("25"),
+            Decimal("25"),
+            Decimal("20"),
+            Decimal("20"),
+            Decimal("10"),
+        ],
+    )
+    other_rubric, other_items = _make_rubric(
+        db_session, discipline="法学", max_score=Decimal("100.00")
+    )
+    thesis = _make_thesis(db_session, school, college, uploader, "SCORE-1", target=2)
+    main_file = _add_file(
+        db_session, thesis, uploader, role="main_thesis", filename="score-main.pdf"
+    )
+    assignment = _make_assignment(db_session, thesis, expert, leader, rubric)
+    _make_assignment(db_session, thesis, expert2, leader, rubric)
+    db_session.commit()
+    headers = _headers(client, expert.username)
+
+    draft_payload = {
+        "veto_political": False,
+        "veto_academic": False,
+        "comment": "尚在阅读中的草稿评语",
+        "item_scores": [
+            {"rubric_item_id": items[0].id, "score": 20, "remark": "先记一部分"},
+            {"rubric_item_id": items[1].id, "score": 18, "remark": ""},
+        ],
+    }
+    saved = client.post(
+        f"/api/v1/expert/assignments/{assignment.id}/save-draft",
+        headers=headers,
+        json=draft_payload,
+    )
+    assert saved.status_code == 200, saved.text
+    restored = client.get(
+        f"/api/v1/expert/assignments/{assignment.id}", headers=headers
+    ).json()["data"]
+    assert restored["status"] == "draft"
+    assert restored["draft"]["comment"] == "尚在阅读中的草稿评语"
+    assert {row["rubric_item_id"]: row["score"] for row in restored["draft"]["item_scores"]} == {
+        items[0].id: 20.0,
+        items[1].id: 18.0,
+    }
+
+    short = client.post(
+        f"/api/v1/expert/assignments/{assignment.id}/submit",
+        headers=headers,
+        json=_review_payload(items, [20, 18, 15, 15, 10], comment="太短"),
+    )
+    assert short.status_code == 422
+    assert short.json()["code"] == 42200
+    with_name = client.post(
+        f"/api/v1/expert/assignments/{assignment.id}/submit",
+        headers=headers,
+        json=_review_payload(
+            items,
+            [20, 18, 15, 15, 10],
+            comment="欧阳教授认为该论文结构完整且论证充分，选题具有较强的实践价值与推广意义。",
+        ),
+    )
+    assert with_name.status_code == 422
+    assert with_name.json()["code"] == 42200
+    with_org = client.post(
+        f"/api/v1/expert/assignments/{assignment.id}/submit",
+        headers=headers,
+        json=_review_payload(
+            items,
+            [20, 18, 15, 15, 10],
+            comment="本论文结构完整且论证充分，成都专家测试大学评审认为其具有较强的实践价值。",
+        ),
+    )
+    assert with_org.status_code == 422
+    assert with_org.json()["code"] == 42200
+
+    missing = client.post(
+        f"/api/v1/expert/assignments/{assignment.id}/submit",
+        headers=headers,
+        json=_review_payload(items, [20, 18, 15, 15]),
+    )
+    assert missing.status_code == 422
+    negative = client.post(
+        f"/api/v1/expert/assignments/{assignment.id}/submit",
+        headers=headers,
+        json=_review_payload(items, [-1, 18, 15, 15, 10]),
+    )
+    assert negative.status_code == 422
+    duplicate_payload = _review_payload(items, [20, 18, 15, 15, 10])
+    duplicate_payload["item_scores"][1]["rubric_item_id"] = items[0].id
+    duplicate = client.post(
+        f"/api/v1/expert/assignments/{assignment.id}/submit",
+        headers=headers,
+        json=duplicate_payload,
+    )
+    assert duplicate.status_code == 422
+    cross_payload = _review_payload(items, [20, 18, 15, 15, 10])
+    cross_payload["item_scores"][0]["rubric_item_id"] = other_items[0].id
+    cross = client.post(
+        f"/api/v1/expert/assignments/{assignment.id}/submit",
+        headers=headers,
+        json=cross_payload,
+    )
+    assert cross.status_code == 422
+
+    submitted = client.post(
+        f"/api/v1/expert/assignments/{assignment.id}/submit",
+        headers=headers,
+        json=_review_payload(
+            items,
+            [20, 18, 15, 15, 10],
+            extra={"total_score": 99, "grade": "A"},
+        ),
+    )
+    assert submitted.status_code == 200, submitted.text
+    result = submitted.json()["data"]
+    assert result["total_score"] == 78.0
+    assert result["grade"] == "B"
+    assert result["thesis_status"] == "REVIEWING"
+    record = db_session.scalar(
+        select(ReviewRecord).where(ReviewRecord.assignment_id == assignment.id)
+    )
+    assert record is not None
+    assert record.total_score == Decimal("78.00")
+    assert record.thesis_file_id == main_file.id
+    snapshots = list(
+        db_session.scalars(
+            select(ReviewItemScore).where(ReviewItemScore.record_id == record.id)
+        )
+    )
+    assert len(snapshots) == 5
+    assert {row.max_score_snapshot for row in snapshots} == {
+        Decimal("25.00"),
+        Decimal("20.00"),
+        Decimal("10.00"),
+    }
+    repeat = client.post(
+        f"/api/v1/expert/assignments/{assignment.id}/submit",
+        headers=headers,
+        json=_review_payload(items, [20, 18, 15, 15, 10]),
+    )
+    assert repeat.status_code == 409
+    assert repeat.json()["code"] == 40901
+    assert other_rubric.id != rubric.id
+
+
+def test_veto_empty_items_zero_score_rounding_and_full_submit_settlement(
+    client: TestClient,
+    db_session: Session,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_root", str(tmp_path / "uploads"))
+    school, college = _make_org(db_session, "SC-SETTLE")
+    expert_school, _ = _make_org(db_session, "SC-EXPERT-SETTLE")
+    uploader = _admin_uploader(db_session)
+    leader = _make_user(
+        db_session,
+        "settle_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="汇总组长",
+        organization="外部评审组",
+        is_external=True,
+    )
+    expert1 = _make_user(
+        db_session,
+        "settle_expert_1",
+        school=expert_school,
+        real_name="零号专家",
+        organization="零号专家大学",
+    )
+    expert2 = _make_user(
+        db_session,
+        "settle_expert_2",
+        school=expert_school,
+        real_name="二号专家",
+        organization="二号专家大学",
+    )
+    experts = [expert1, expert2]
+    rubric, items = _make_rubric(
+        db_session,
+        max_score=Decimal("100.00"),
+        pass_score=Decimal("60.00"),
+        thresholds={"A": 90, "B": 75, "C": 60, "D": 0},
+        item_scores=[Decimal("100.00")],
+    )
+
+    # 一票否决：无需任何二级要素，直接 0.00 / D，并完成目标 1 人汇总。
+    veto_thesis = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "SETTLE-VETO",
+        target=1,
+    )
+    _add_file(db_session, veto_thesis, uploader, role="main_thesis", filename="veto-main.pdf")
+    veto_assignment = _make_assignment(db_session, veto_thesis, expert1, leader, rubric)
+    db_session.commit()
+    veto_headers = _headers(client, expert1.username)
+    veto_resp = client.post(
+        f"/api/v1/expert/assignments/{veto_assignment.id}/submit",
+        headers=veto_headers,
+        json={
+            "veto_academic": True,
+            "veto_reason": "存在严重学术不端线索，需按程序处理。",
+            "comment": "经核查该论文存在严重学术诚信问题，现依据评审规范作出否定性结论。",
+            "item_scores": [],
+        },
+    )
+    assert veto_resp.status_code == 200, veto_resp.text
+    assert veto_resp.json()["data"]["total_score"] == 0.0
+    assert veto_resp.json()["data"]["grade"] == "D"
+    assert veto_resp.json()["data"]["thesis_status"] == "REVIEWED_PENDING"
+    db_session.expire_all()
+    veto_row = db_session.get(Thesis, veto_thesis.id)
+    assert veto_row is not None
+    assert veto_row.avg_score == Decimal("0.00")
+    assert veto_row.final_grade == "D"
+
+    # 通用 59.995 边界：先 ROUND_HALF_UP 到 60.00，再判 C 且仅结算一次。
+    boundary = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "SETTLE-59995",
+        target=2,
+    )
+    _add_file(db_session, boundary, uploader, role="main_thesis", filename="boundary-main.pdf")
+    a1 = _make_assignment(db_session, boundary, expert1, leader, rubric)
+    a2 = _make_assignment(db_session, boundary, expert2, leader, rubric)
+    # 又一篇论文：一人被取消，仅一人提交不得提前汇总。
+    gap_thesis = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "SETTLE-GAP",
+        target=2,
+    )
+    _add_file(db_session, gap_thesis, uploader, role="main_thesis", filename="gap-main.pdf")
+    gap_assignment = _make_assignment(db_session, gap_thesis, expert1, leader, rubric)
+    cancelled = _make_assignment(db_session, gap_thesis, expert2, leader, rubric)
+    cancelled.status = AssignmentStatus.CANCELLED.value
+    db_session.commit()
+
+    headers1 = _headers(client, expert1.username)
+    headers2 = _headers(client, expert2.username)
+    first = client.post(
+        f"/api/v1/expert/assignments/{a1.id}/submit",
+        headers=headers1,
+        json=_review_payload(items, [Decimal("59.99")]),
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["thesis_status"] == "REVIEWING"
+    second = client.post(
+        f"/api/v1/expert/assignments/{a2.id}/submit",
+        headers=headers2,
+        json=_review_payload(items, [Decimal("60.00")]),
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["data"]["thesis_status"] == "REVIEWED_PENDING"
+    assert second.json()["data"]["avg_score"] == 60.0
+    assert second.json()["data"]["final_grade"] == "C"
+    db_session.expire_all()
+    boundary_row = db_session.get(Thesis, boundary.id)
+    assert boundary_row is not None
+    assert boundary_row.avg_score == Decimal("60.00")
+    assert boundary_row.final_grade == "C"
+    assert boundary_row.status == "REVIEWED_PENDING"
+    completion_notes = list(
+        db_session.scalars(
+            select(Notification).where(
+                Notification.related_thesis_id == boundary.id,
+                Notification.category == "review_completed",
+            )
+        )
+    )
+    assert len(completion_notes) == 1
+
+    gap = client.post(
+        f"/api/v1/expert/assignments/{gap_assignment.id}/submit",
+        headers=headers1,
+        json=_review_payload(items, [Decimal("88.00")]),
+    )
+    assert gap.status_code == 200
+    assert gap.json()["data"]["thesis_status"] == "REVIEWING"
+
+    # 临床小分制：8 + 7 的均值 7.50，判 C / 合格。
+    clinical_rubric, clinical_items = _make_rubric(
+        db_session,
+        discipline="医学",
+        max_score=Decimal("10.00"),
+        pass_score=Decimal("7.00"),
+        thresholds={"A": 9, "B": 8, "C": 7, "D": 0},
+        item_scores=[Decimal("10.00")],
+    )
+    clinical = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "SETTLE-CLINICAL",
+        discipline_category="医学",
+        target=2,
+    )
+    _add_file(db_session, clinical, uploader, role="main_thesis", filename="clinical-main.pdf")
+    c1 = _make_assignment(db_session, clinical, expert1, leader, clinical_rubric)
+    c2 = _make_assignment(db_session, clinical, expert2, leader, clinical_rubric)
+    db_session.commit()
+    clinical_first = client.post(
+        f"/api/v1/expert/assignments/{c1.id}/submit",
+        headers=headers1,
+        json=_review_payload(clinical_items, [Decimal("8.00")]),
+    )
+    assert clinical_first.status_code == 200, clinical_first.text
+    clinical_second = client.post(
+        f"/api/v1/expert/assignments/{c2.id}/submit",
+        headers=headers2,
+        json=_review_payload(clinical_items, [Decimal("7.00")]),
+    )
+    assert clinical_second.status_code == 200, clinical_second.text
+    assert clinical_second.json()["data"]["avg_score"] == 7.5
+    assert clinical_second.json()["data"]["final_grade"] == "C"
+
+    # 双专家中一人否决：汇总强制归零 D。
+    veto_pair = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "SETTLE-VETO-PAIR",
+        target=2,
+    )
+    _add_file(db_session, veto_pair, uploader, role="main_thesis", filename="vp-main.pdf")
+    vp1 = _make_assignment(db_session, veto_pair, expert1, leader, rubric)
+    vp2 = _make_assignment(db_session, veto_pair, expert2, leader, rubric)
+    db_session.commit()
+    vp_first = client.post(
+        f"/api/v1/expert/assignments/{vp1.id}/submit",
+        headers=headers1,
+        json={
+            "veto_political": True,
+            "veto_reason": "存在政治方向问题，应按一票否决处理。",
+            "comment": "该论文相关内容存在政治方向问题，依据评审规范触发一票否决程序处理。",
+            "item_scores": [],
+        },
+    )
+    assert vp_first.status_code == 200, vp_first.text
+    vp_second = client.post(
+        f"/api/v1/expert/assignments/{vp2.id}/submit",
+        headers=headers2,
+        json=_review_payload(items, [Decimal("86.00")]),
+    )
+    assert vp_second.status_code == 200, vp_second.text
+    assert vp_second.json()["data"]["avg_score"] == 0.0
+    assert vp_second.json()["data"]["final_grade"] == "D"
+    assert all(row.id for row in experts)
+    assert clinical.id != veto_pair.id
+
+
+def test_submit_locks_theses_row_before_latest_settlement_count(
+    client: TestClient,
+    db_session: Session,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_root", str(tmp_path / "uploads"))
+    school, college = _make_org(db_session, "SC-LOCK-SUBMIT")
+    expert_school, _ = _make_org(db_session, "SC-LOCK-EXPERT")
+    uploader = _admin_uploader(db_session)
+    leader = _make_user(
+        db_session,
+        "lock_submit_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="锁序组长",
+        organization="外部评审组",
+        is_external=True,
+    )
+    expert1 = _make_user(
+        db_session,
+        "lock_submit_expert_1",
+        school=expert_school,
+        real_name="锁序专家一",
+        organization="锁序专家大学",
+    )
+    expert2 = _make_user(
+        db_session,
+        "lock_submit_expert_2",
+        school=expert_school,
+        real_name="锁序专家二",
+        organization="锁序专家大学",
+    )
+    rubric, items = _make_rubric(db_session)
+    thesis = _make_thesis(db_session, school, college, uploader, "LOCK-SUBMIT", target=2)
+    _add_file(db_session, thesis, uploader, role="main_thesis", filename="lock-submit.pdf")
+    a1 = _make_assignment(db_session, thesis, expert1, leader, rubric)
+    a2 = _make_assignment(db_session, thesis, expert2, leader, rubric)
+    db_session.commit()
+    headers1 = _headers(client, expert1.username)
+    headers2 = _headers(client, expert2.username)
+    assert client.post(
+        f"/api/v1/expert/assignments/{a1.id}/submit",
+        headers=headers1,
+        json=_review_payload(items, [80]),
+    ).status_code == 200
+
+    seen: list[object] = []
+    original_scalar = db_session.scalar
+    original_execute = db_session.execute
+
+    def spy_scalar(stmt, *args, **kwargs):
+        seen.append(stmt)
+        return original_scalar(stmt, *args, **kwargs)
+
+    def spy_execute(stmt, *args, **kwargs):
+        seen.append(stmt)
+        return original_execute(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "scalar", spy_scalar)
+    monkeypatch.setattr(db_session, "execute", spy_execute)
+    response = client.post(
+        f"/api/v1/expert/assignments/{a2.id}/submit",
+        headers=headers2,
+        json=_review_payload(items, [90]),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["thesis_status"] == "REVIEWED_PENDING"
+    lock_tables: list[str] = []
+    for stmt in seen:
+        if getattr(stmt, "_for_update_arg", None) is None:
+            continue
+        for description in getattr(stmt, "column_descriptions", []):
+            entity = description.get("entity")
+            if entity is not None and hasattr(entity, "__tablename__"):
+                lock_tables.append(entity.__tablename__)
+                break
+    assert lock_tables[0] == "theses", lock_tables
+
+
+# ---------------- 共享派发、催办、改派与并发安全补派 ----------------
+
+
+def test_shared_dispatch_auto_fallback_same_school_urge_reassign_and_supplement(
+    client: TestClient, db_session: Session
+) -> None:
+    school_a, college_a = _make_org(db_session, "SC-DISPATCH-A")
+    school_b, _ = _make_org(db_session, "SC-DISPATCH-B")
+    uploader = _admin_uploader(db_session)
+    leader1 = _make_user(
+        db_session,
+        "dispatch_leader_1",
+        role=UserRole.EXPERT_LEADER,
+        real_name="组长一",
+        organization="外部评审组",
+        is_external=True,
+    )
+    leader2 = _make_user(
+        db_session,
+        "dispatch_leader_2",
+        role=UserRole.EXPERT_LEADER,
+        real_name="组长二",
+        organization="外部评审组",
+        is_external=True,
+    )
+    same_major_ok = _make_user(
+        db_session,
+        "same_major_ok",
+        school=school_b,
+        real_name="同专业可用专家",
+        organization="第二高校专家部",
+        major_field="超冷门专业",
+    )
+    same_school = _make_user(
+        db_session,
+        "same_school_bad",
+        school=school_a,
+        real_name="同校专家",
+        organization="第一高校",
+        major_field="超冷门专业",
+    )
+    cross_major = _make_user(
+        db_session,
+        "cross_major_ok",
+        school=school_b,
+        real_name="相近专业专家",
+        organization="第二高校专家部",
+        major_field="相近专业",
+    )
+    unbound = _make_user(
+        db_session,
+        "unbound_bad",
+        school=None,
+        is_external=False,
+        real_name="未绑校专家",
+        organization="未知机构",
+        major_field="超冷门专业",
+    )
+    replacement = _make_user(
+        db_session,
+        "replacement_ok",
+        school=school_b,
+        real_name="改派专家",
+        organization="第二高校专家部",
+        major_field="其他专业",
+    )
+    fourth = _make_user(
+        db_session,
+        "supplement_ok",
+        school=school_b,
+        real_name="补派专家",
+        organization="第二高校专家部",
+        major_field="其他专业",
+    )
+    rubric, _ = _make_rubric(db_session, discipline="交叉学科")
+    thesis = _make_thesis(
+        db_session,
+        school_a,
+        college_a,
+        uploader,
+        "DISPATCH-1",
+        status=ThesisStatus.SAMPLED.value,
+        discipline_category="交叉学科",
+        major="超冷门专业",
+    )
+    shared_other = _make_thesis(
+        db_session,
+        school_b,
+        college_a,
+        uploader,
+        "DISPATCH-SHARED",
+        status=ThesisStatus.SAMPLED.value,
+        discipline_category="交叉学科",
+        major="超冷门专业",
+    )
+    db_session.commit()
+    leader1_headers = _headers(client, leader1.username)
+    leader2_headers = _headers(client, leader2.username)
+
+    pool_leader1 = client.get("/api/v1/expert/leader/dispatch-pool", headers=leader1_headers)
+    pool_leader2 = client.get("/api/v1/expert/leader/dispatch-pool", headers=leader2_headers)
+    assert pool_leader1.status_code == 200 and pool_leader2.status_code == 200
+    assert pool_leader1.json()["data"]["total"] == 2
+    assert pool_leader2.json()["data"]["total"] == 2
+    assert {row["thesis_id"] for row in pool_leader2.json()["data"]["items"]} == {
+        thesis.id,
+        shared_other.id,
+    }
+
+    available = client.get(
+        f"/api/v1/expert/leader/available-experts?thesis_id={thesis.id}",
+        headers=leader1_headers,
+    )
+    assert available.status_code == 200
+    available_ids = {row["user_id"] for row in available.json()["data"]["items"]}
+    assert available_ids == {same_major_ok.id}
+    assert same_school.id not in available_ids
+    assert unbound.id not in available_ids
+    cross_available = client.get(
+        f"/api/v1/expert/leader/available-experts?thesis_id={thesis.id}&cross_major=true",
+        headers=leader1_headers,
+    )
+    assert {row["user_id"] for row in cross_available.json()["data"]["items"]} == {
+        same_major_ok.id,
+        cross_major.id,
+        replacement.id,
+        fourth.id,
+    }
+
+    auto = client.post(
+        "/api/v1/expert/leader/dispatch",
+        headers=leader1_headers,
+        json={"thesis_id": thesis.id, "dispatch_mode": "auto", "auto_count": 2},
+    )
+    assert auto.status_code == 400
+    assert auto.json()["code"] == 40000
+    assert auto.json()["data"]["available_count"] == 1
+    assert auto.json()["data"]["fallback_mode"] == "manual"
+
+    same_school_resp = client.post(
+        "/api/v1/expert/leader/dispatch",
+        headers=leader1_headers,
+        json={
+            "thesis_id": thesis.id,
+            "dispatch_mode": "manual",
+            "expert_user_ids": [same_school.id],
+        },
+    )
+    assert same_school_resp.status_code == 400
+    assert same_school_resp.json()["code"] == 40000
+    unbound_resp = client.post(
+        "/api/v1/expert/leader/dispatch",
+        headers=leader2_headers,
+        json={
+            "thesis_id": thesis.id,
+            "dispatch_mode": "manual",
+            "expert_user_ids": [unbound.id],
+        },
+    )
+    assert unbound_resp.status_code == 400
+
+    manual = client.post(
+        "/api/v1/expert/leader/dispatch",
+        headers=leader2_headers,
+        json={
+            "thesis_id": thesis.id,
+            "dispatch_mode": "manual",
+            "expert_user_ids": [same_major_ok.id, cross_major.id],
+            "due_days": 14,
+        },
+    )
+    assert manual.status_code == 200, manual.text
+    manual_data = manual.json()["data"]
+    assert manual_data["rubric_id"] == rubric.id
+    assert manual_data["target_expert_count"] == 2
+    assert manual_data["thesis_status"] == "REVIEWING"
+    assignments = list(
+        db_session.scalars(
+            select(ReviewAssignment).where(ReviewAssignment.thesis_id == thesis.id)
+        )
+    )
+    assert len(assignments) == 2
+    assert {row.rubric_id for row in assignments} == {rubric.id}
+    assert {row.round_no for row in assignments} == {1}
+    assert {row.status for row in assignments} == {"pending"}
+    dispatch_notes = list(
+        db_session.scalars(
+            select(Notification).where(Notification.category == "expert_dispatch")
+        )
+    )
+    assert len(dispatch_notes) == 2
+
+    target_assignment = assignments[0]
+    original_due = target_assignment.due_at
+    urged = client.post(
+        f"/api/v1/expert/leader/assignments/{target_assignment.id}/urge",
+        headers=leader1_headers,
+        json={},
+    )
+    assert urged.status_code == 200, urged.text
+    db_session.expire_all()
+    urged_assignment = db_session.get(ReviewAssignment, target_assignment.id)
+    assert urged_assignment is not None and urged_assignment.due_at == original_due
+    assert db_session.scalar(
+        select(Notification.id).where(
+            Notification.category == "review_urge",
+            Notification.related_thesis_id == thesis.id,
+        )
+    ) is not None
+
+    reassigned = client.post(
+        f"/api/v1/expert/leader/assignments/{target_assignment.id}/reassign",
+        headers=leader1_headers,
+        json={
+            "new_expert_user_id": replacement.id,
+            "reason": "原专家长期未响应",
+            "due_days": 7,
+        },
+    )
+    assert reassigned.status_code == 200, reassigned.text
+    db_session.expire_all()
+    old_assignment = db_session.get(ReviewAssignment, target_assignment.id)
+    new_assignment = db_session.get(
+        ReviewAssignment, reassigned.json()["data"]["new_assignment_id"]
+    )
+    assert old_assignment is not None and old_assignment.status == "cancelled"
+    assert new_assignment is not None and new_assignment.status == "pending"
+    assert new_assignment.round_no == old_assignment.round_no
+    assert new_assignment.rubric_id == rubric.id
+    assert new_assignment.due_at >= original_due
+    old_expert_headers = _headers(
+        client,
+        same_major_ok.username if target_assignment.expert_user_id == same_major_ok.id else cross_major.username,
+    )
+    denied = client.get(
+        f"/api/v1/expert/assignments/{target_assignment.id}",
+        headers=old_expert_headers,
+    )
+    assert denied.status_code == 403
+    assert denied.json()["code"] == 40300
+
+    # 缺额补派：目标 2，一提交一取消，仅一个缺额；第二次必须基于锁后计数返回 40901。
+    supplement_thesis = _make_thesis(
+        db_session,
+        school_a,
+        college_a,
+        uploader,
+        "SUPPLEMENT-1",
+        target=2,
+    )
+    leader = leader1
+    submitted_assignment = _make_assignment(
+        db_session,
+        supplement_thesis,
+        same_major_ok,
+        leader,
+        rubric,
+        status="submitted",
+        due_at=utcnow() + timedelta(days=10),
+    )
+    cancelled_assignment = _make_assignment(
+        db_session,
+        supplement_thesis,
+        cross_major,
+        leader,
+        rubric,
+        status="cancelled",
+        due_at=utcnow() + timedelta(days=10),
+    )
+    db_session.commit()
+    supplement = client.post(
+        f"/api/v1/expert/leader/theses/{supplement_thesis.id}/supplement-dispatch",
+        headers=leader1_headers,
+        json={"expert_user_ids": [replacement.id], "due_days": 7},
+    )
+    assert supplement.status_code == 200, supplement.text
+    assert supplement.json()["data"]["active_expert_count"] == 2
+    again = client.post(
+        f"/api/v1/expert/leader/theses/{supplement_thesis.id}/supplement-dispatch",
+        headers=leader2_headers,
+        json={"expert_user_ids": [fourth.id], "due_days": 7},
+    )
+    assert again.status_code == 409
+    assert again.json()["code"] == 40901
+    db_session.expire_all()
+    active_after = list(
+        db_session.scalars(
+            select(ReviewAssignment).where(
+                ReviewAssignment.thesis_id == supplement_thesis.id,
+                ReviewAssignment.status != "cancelled",
+            )
+        )
+    )
+    assert len(active_after) == 2
+    assert submitted_assignment.id in {row.id for row in active_after}
+    assert cancelled_assignment.status == "cancelled"
+
+
+# ---------------- 组长阶段授权、最小化明细与脱敏反馈 ----------------
+
+
+def test_leader_stage_authorization_masked_detail_and_feedback_atomicity(
+    client: TestClient,
+    db_session: Session,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_root", str(tmp_path / "uploads"))
+    school, college = _make_org(db_session, "SC-RESULT")
+    expert_school, _ = _make_org(db_session, "SC-RESULT-EXP")
+    uploader = _admin_uploader(db_session)
+    leader = _make_user(
+        db_session,
+        "result_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="结果组长",
+        organization="外部评审组",
+        is_external=True,
+    )
+    jwc = _make_user(
+        db_session,
+        "result_jwc",
+        role=UserRole.ACADEMIC_AFFAIRS,
+        school=school,
+        real_name="结果教务处",
+    )
+    college_user = _make_user(
+        db_session,
+        "result_college",
+        role=UserRole.COLLEGE,
+        school=school,
+        college=college,
+        real_name="结果学院",
+    )
+    expert1 = _make_user(
+        db_session,
+        "expert_hidden_01",
+        school=expert_school,
+        real_name="专家甲",
+        organization="成都专家测试大学",
+        bank_card="6222555566667777",
+        bank_name="测试银行",
+        id_card="510101196606061111",
+        phone="13700001111",
+        email="hidden01@example.com",
+    )
+    expert2 = _make_user(
+        db_session,
+        "expert_hidden_02",
+        school=expert_school,
+        real_name="专家乙",
+        organization="另一测试大学",
+        bank_card="6222555566668888",
+        bank_name="测试银行",
+        id_card="510101196606062222",
+        phone="13700002222",
+        email="hidden02@example.com",
+    )
+    rubric, items = _make_rubric(
+        db_session,
+        pass_score=Decimal("60.00"),
+        thresholds={"A": 90, "B": 75, "C": 60, "D": 0},
+        item_scores=[Decimal("100.00")],
+    )
+
+    sampled = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "RESULT-SAMPLED",
+        status=ThesisStatus.SAMPLED.value,
+        target=2,
+    )
+    _make_assignment(
+        db_session,
+        sampled,
+        expert1,
+        leader,
+        rubric,
+        status=AssignmentStatus.CANCELLED.value,
+    )
+    submitted = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "RESULT-SUBMITTED",
+        status=ThesisStatus.SUBMITTED.value,
+        target=2,
+    )
+    result_thesis = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "RESULT-ROUND2",
+        status=ThesisStatus.REVIEWED_PENDING.value,
+        target=2,
+        feedback_version=1,
+    )
+    result_thesis.avg_score = Decimal("78.00")
+    result_thesis.final_grade = "C"
+    _add_file(
+        db_session,
+        result_thesis,
+        uploader,
+        role="main_thesis",
+        filename="result-main.pdf",
+    )
+    _add_file(
+        db_session,
+        result_thesis,
+        uploader,
+        role="plagiarism_report",
+        filename="result-plagiarism.pdf",
+    )
+    # 历史第 1 轮证明跨轮锁定；当前第 2 轮专家与不可变原始评语。
+    _make_assignment(
+        db_session,
+        result_thesis,
+        expert1,
+        leader,
+        rubric,
+        round_no=1,
+        status=AssignmentStatus.CANCELLED.value,
+    )
+    current_assignments = [
+        _make_assignment(
+            db_session, result_thesis, expert1, leader, rubric, round_no=2, status="submitted"
+        ),
+        _make_assignment(
+            db_session, result_thesis, expert2, leader, rubric, round_no=2, status="submitted"
+        ),
+    ]
+    raw_comment = (
+        "成都专家测试大学评审认为论文结构完整、论证充分、研究方法规范，原始记录不可修改。"
+    )
+    db_session.add_all(
+        [
+            ReviewRecord(
+                assignment_id=current_assignments[0].id,
+                rubric_id=rubric.id,
+                total_score=Decimal("78.00"),
+                grade="B",
+                comment=raw_comment,
+                is_draft=False,
+                submitted_at=utcnow(),
+            ),
+            ReviewRecord(
+                assignment_id=current_assignments[1].id,
+                rubric_id=rubric.id,
+                total_score=Decimal("78.00"),
+                grade="B",
+                comment="匿名副本中的正常专家意见，不含任何可识别身份信息。",
+                is_draft=False,
+                submitted_at=utcnow(),
+            ),
+        ]
+    )
+    db_session.commit()
+    headers = _headers(client, leader.username)
+
+    for blocked in (sampled, submitted):
+        detail_blocked = client.get(
+            f"/api/v1/expert/leader/results/{blocked.id}", headers=headers
+        )
+        assert detail_blocked.status_code == 403
+        assert detail_blocked.json()["code"] == 40300
+        bundle_blocked = client.get(
+            f"/api/v1/expert/leader/results/{blocked.id}/download-bundle",
+            headers=headers,
+        )
+        assert bundle_blocked.status_code == 403
+        assert bundle_blocked.json()["code"] == 40300
+
+    listed = client.get("/api/v1/expert/leader/results", headers=headers)
+    assert listed.status_code == 200
+    assert {row["thesis_id"] for row in listed.json()["data"]["items"]} == {result_thesis.id}
+
+    detail = client.get(
+        f"/api/v1/expert/leader/results/{result_thesis.id}", headers=headers
+    )
+    assert detail.status_code == 200, detail.text
+    detail_data = detail.json()["data"]
+    assert len(detail_data["experts"]) == 2
+    assert detail_data["experts"][0]["username_masked"] == "e***1"
+    assert all("username" not in row for row in detail_data["experts"])
+    detail_json = json.dumps(detail.json(), ensure_ascii=False)
+    for secret in (
+        "expert_hidden_01",
+        "expert_hidden_02",
+        "510101196606061111",
+        "6222555566667777",
+        "13700001111",
+        "hidden01@example.com",
+    ):
+        assert secret not in detail_json.lower()
+
+    bundle = client.get(
+        f"/api/v1/expert/leader/results/{result_thesis.id}/download-bundle",
+        headers=headers,
+    )
+    assert bundle.status_code == 200
+    assert bundle.headers["content-type"].startswith("application/zip")
+    with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+        assert any("plagiarism" in name for name in archive.namelist())
+        assert any(name.endswith("_main_thesis_1.pdf") or "_main_thesis_" in name for name in archive.namelist())
+
+    old_round = client.post(
+        f"/api/v1/expert/leader/results/{result_thesis.id}/feedback",
+        headers=headers,
+        json={"expected_round_no": 1, "summary_comment": "合法的匿名总结反馈"},
+    )
+    assert old_round.status_code == 409
+    assert old_round.json()["code"] == 40901
+    named_summary = client.post(
+        f"/api/v1/expert/leader/results/{result_thesis.id}/feedback",
+        headers=headers,
+        json={
+            "expected_round_no": 2,
+            "summary_comment": "专家甲给出的意见具有较高参考价值，请学校认真整改。",
+        },
+    )
+    assert named_summary.status_code == 422
+    assert named_summary.json()["code"] == 42200
+    dirty_opinion = client.post(
+        f"/api/v1/expert/leader/results/{result_thesis.id}/feedback",
+        headers=headers,
+        json={
+            "expected_round_no": 2,
+            "summary_comment": "本轮评审已完成，请学校依据匿名专家意见开展后续工作。",
+            "sanitized_expert_opinions": [
+                {
+                    "expert_alias": "专家A",
+                    "comment": "成都专家测试大学认为论文需要进一步补充实验数据并完善论证。",
+                    "veto_reason": None,
+                }
+            ],
+        },
+    )
+    assert dirty_opinion.status_code == 422
+    assert dirty_opinion.json()["code"] == 42200
+    dirty_username = client.post(
+        f"/api/v1/expert/leader/results/{result_thesis.id}/feedback",
+        headers=headers,
+        json={
+            "expected_round_no": 2,
+            "summary_comment": "本轮评审已完成，请学校依据匿名专家意见开展后续工作。",
+            "sanitized_expert_opinions": [
+                {
+                    "expert_alias": "专家A",
+                    "comment": "论文需要进一步补充实验数据并完善论证，匿名评审意见可供参考。",
+                    "veto_reason": "由 expert_hidden_01 提出",
+                }
+            ],
+        },
+    )
+    assert dirty_username.status_code == 422
+    db_session.expire_all()
+    untouched = db_session.get(Thesis, result_thesis.id)
+    assert untouched is not None
+    assert untouched.feedback_version == 1
+    assert untouched.feedback_pushed is False
+    assert db_session.scalar(
+        select(SchoolFeedback.id).where(SchoolFeedback.thesis_id == result_thesis.id)
+    ) is None
+    assert db_session.scalar(
+        select(Notification.id).where(Notification.category == "review_feedback_published")
+    ) is None
+
+    published = client.post(
+        f"/api/v1/expert/leader/results/{result_thesis.id}/feedback",
+        headers=headers,
+        json={
+            "expected_round_no": 2,
+            "summary_comment": "本轮评审已完成，请学校依据匿名专家意见开展后续工作。",
+            "sanitized_expert_opinions": [
+                {
+                    "expert_alias": "专家A",
+                    "comment": "论文需要进一步补充实验数据并完善论证，匿名评审意见可供参考。",
+                    "veto_reason": None,
+                },
+                {
+                    "expert_alias": "专家B",
+                    "comment": "论文结构与研究方法总体规范，经人工脱敏后形成对外反馈。",
+                    "veto_reason": None,
+                },
+            ],
+        },
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["data"]["thesis_status"] == "PASSED"
+    assert published.json()["data"]["feedback_pushed"] is True
+    db_session.expire_all()
+    feedback = db_session.scalar(
+        select(SchoolFeedback).where(SchoolFeedback.thesis_id == result_thesis.id)
+    )
+    assert feedback is not None and feedback.round_no == 2
+    snapshot = json.loads(feedback.expert_opinions_snapshot_json or "[]")
+    assert snapshot[0]["expert_alias"] == "专家A"
+    original_record = db_session.scalar(
+        select(ReviewRecord).where(ReviewRecord.assignment_id == current_assignments[0].id)
+    )
+    assert original_record is not None and original_record.comment == raw_comment
+    published_thesis = db_session.get(Thesis, result_thesis.id)
+    assert published_thesis is not None
+    assert published_thesis.feedback_version == 2
+    assert published_thesis.feedback_pushed is True
+    feedback_notes = list(
+        db_session.scalars(
+            select(Notification).where(
+                Notification.related_thesis_id == result_thesis.id,
+                Notification.category == "review_feedback_published",
+            )
+        )
+    )
+    assert {row.recipient_user_id for row in feedback_notes} >= {jwc.id, college_user.id}
+
+    # 自动脱敏路径：原始评语中的机构与账号被替换为 *** 后才写入对外快照。
+    auto_thesis = _make_thesis(
+        db_session,
+        school,
+        college,
+        uploader,
+        "RESULT-AUTO-MASK",
+        status=ThesisStatus.REVIEWED_PENDING.value,
+        target=1,
+        feedback_version=0,
+    )
+    auto_thesis.avg_score = Decimal("0.00")
+    auto_thesis.final_grade = "D"
+    auto_assignment = _make_assignment(
+        db_session,
+        auto_thesis,
+        expert1,
+        leader,
+        rubric,
+        status="submitted",
+    )
+    db_session.add(
+        ReviewRecord(
+            assignment_id=auto_assignment.id,
+            rubric_id=rubric.id,
+            veto_political=True,
+            veto_reason="成都专家测试大学 expert_hidden_01 发现不可逆问题。",
+            total_score=Decimal("0.00"),
+            grade="D",
+            comment="成都专家测试大学 expert_hidden_01 经评审提出严重意见，需学校逐项核查整改。",
+            is_draft=False,
+            submitted_at=utcnow(),
+        )
+    )
+    db_session.commit()
+    auto_published = client.post(
+        f"/api/v1/expert/leader/results/{auto_thesis.id}/feedback",
+        headers=headers,
+        json={
+            "expected_round_no": 1,
+            "summary_comment": "该轮评审结论为不合格，请学校依据匿名专家意见落实整改。",
+        },
+    )
+    assert auto_published.status_code == 200, auto_published.text
+    assert auto_published.json()["data"]["thesis_status"] == "FAILED"
+    db_session.expire_all()
+    auto_feedback = db_session.scalar(
+        select(SchoolFeedback).where(SchoolFeedback.thesis_id == auto_thesis.id)
+    )
+    assert auto_feedback is not None
+    auto_snapshot = json.loads(auto_feedback.expert_opinions_snapshot_json or "[]")
+    auto_json = json.dumps(auto_snapshot, ensure_ascii=False)
+    assert "成都专家测试大学" not in auto_json
+    assert "expert_hidden_01" not in auto_json
+    assert "***" in auto_json
+
+
+def test_mysql8_concurrent_submit_settles_latest_committed_record_once(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_root", str(tmp_path / "uploads"))
+    school, college = _make_org(db_session, "SC-MYSQL-SUBMIT")
+    expert_school, _ = _make_org(db_session, "SC-MYSQL-SUBMIT-EXP")
+    uploader = _admin_uploader(db_session)
+    leader = _make_user(
+        db_session,
+        "mysql_submit_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="并发汇总组长",
+        organization="外部评审组",
+        is_external=True,
+    )
+    expert1 = _make_user(
+        db_session,
+        "mysql_submit_expert_1",
+        school=expert_school,
+        real_name="并发专家一",
+        organization="并发专家大学",
+    )
+    expert2 = _make_user(
+        db_session,
+        "mysql_submit_expert_2",
+        school=expert_school,
+        real_name="并发专家二",
+        organization="并发专家大学",
+    )
+    rubric, items = _make_rubric(db_session)
+    thesis = _make_thesis(db_session, school, college, uploader, "MYSQL-SUBMIT-1", target=2)
+    _add_file(db_session, thesis, uploader, role="main_thesis", filename="mysql-main.pdf")
+    assignment1 = _make_assignment(db_session, thesis, expert1, leader, rubric)
+    assignment2 = _make_assignment(db_session, thesis, expert2, leader, rubric)
+    db_session.commit()
+
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    barrier = threading.Barrier(2)
+
+    def _submit(expert: SysUser, assignment_id: int, score: int) -> dict | Exception:
+        worker = session_factory()
+        try:
+            # 建立早于竞争者提交的 REPEATABLE READ 快照，迫使实现必须使用锁后当前读。
+            worker.execute(
+                select(ReviewAssignment.id).where(ReviewAssignment.id == assignment_id)
+            )
+            barrier.wait(timeout=20)
+            request = ReviewDraftRequest(
+                comment="论文结构完整、论证充分、研究方法规范，符合本科毕业论文质量要求。",
+                item_scores=[
+                    ReviewItemScoreInput(
+                        rubric_item_id=items[0].id,
+                        score=Decimal(score),
+                        remark="",
+                    )
+                ],
+            )
+            return service.submit_review(
+                worker,
+                _current_user_for(expert),
+                assignment_id,
+                request,
+                {"path": "/concurrent-submit"},
+            )
+        except Exception as exc:
+            return exc
+        finally:
+            worker.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future1 = executor.submit(_submit, expert1, assignment1.id, 80)
+        future2 = executor.submit(_submit, expert2, assignment2.id, 90)
+        results = [future1.result(timeout=30), future2.result(timeout=30)]
+
+    failures = [item for item in results if isinstance(item, Exception)]
+    assert failures == [], failures
+    db_session.expire_all()
+    refreshed_thesis = db_session.get(Thesis, thesis.id)
+    assert refreshed_thesis is not None
+    assert refreshed_thesis.status == "REVIEWED_PENDING"
+    assert refreshed_thesis.avg_score == Decimal("85.00")
+    assert refreshed_thesis.final_grade == "B"
+    submitted = list(
+        db_session.scalars(
+            select(ReviewAssignment).where(
+                ReviewAssignment.thesis_id == thesis.id,
+                ReviewAssignment.status == "submitted",
+            )
+        )
+    )
+    assert len(submitted) == 2
+    completion_notes = list(
+        db_session.scalars(
+            select(Notification).where(
+                Notification.related_thesis_id == thesis.id,
+                Notification.category == "review_completed",
+            )
+        )
+    )
+    assert len(completion_notes) == 1
+
+
+def test_mysql8_concurrent_supplement_only_one_request_succeeds(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    school, college = _make_org(db_session, "SC-MYSQL-SUPP")
+    expert_school, _ = _make_org(db_session, "SC-MYSQL-SUPP-EXP")
+    uploader = _admin_uploader(db_session)
+    leader1 = _make_user(
+        db_session,
+        "mysql_supp_leader_1",
+        role=UserRole.EXPERT_LEADER,
+        real_name="补派组长一",
+        organization="外部评审组",
+        is_external=True,
+    )
+    leader2 = _make_user(
+        db_session,
+        "mysql_supp_leader_2",
+        role=UserRole.EXPERT_LEADER,
+        real_name="补派组长二",
+        organization="外部评审组",
+        is_external=True,
+    )
+    active_expert = _make_user(
+        db_session,
+        "mysql_supp_active",
+        school=expert_school,
+        real_name="已交专家",
+        organization="补派专家大学",
+    )
+    cancelled_expert = _make_user(
+        db_session,
+        "mysql_supp_cancelled",
+        school=expert_school,
+        real_name="撤单专家",
+        organization="补派专家大学",
+    )
+    candidate3 = _make_user(
+        db_session,
+        "mysql_supp_candidate_3",
+        school=expert_school,
+        real_name="候选专家三",
+        organization="补派专家大学",
+    )
+    candidate4 = _make_user(
+        db_session,
+        "mysql_supp_candidate_4",
+        school=expert_school,
+        real_name="候选专家四",
+        organization="补派专家大学",
+    )
+    rubric, _ = _make_rubric(db_session)
+    thesis = _make_thesis(db_session, school, college, uploader, "MYSQL-SUPP-1", target=2)
+    _make_assignment(
+        db_session,
+        thesis,
+        active_expert,
+        leader1,
+        rubric,
+        status=AssignmentStatus.SUBMITTED.value,
+        due_at=utcnow() + timedelta(days=10),
+    )
+    _make_assignment(
+        db_session,
+        thesis,
+        cancelled_expert,
+        leader1,
+        rubric,
+        status=AssignmentStatus.CANCELLED.value,
+        due_at=utcnow() + timedelta(days=10),
+    )
+    db_session.commit()
+
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    barrier = threading.Barrier(2)
+
+    def _supplement(
+        leader: SysUser, candidate: SysUser
+    ) -> dict | ConflictError | Exception:
+        worker = session_factory()
+        try:
+            # 先建立可能过期的快照，再同时竞争 theses 行锁。
+            worker.execute(select(Thesis.id).where(Thesis.id == thesis.id))
+            barrier.wait(timeout=20)
+            return service.supplement_dispatch(
+                worker,
+                _current_user_for(leader),
+                thesis.id,
+                SupplementDispatchRequest(
+                    expert_user_ids=[candidate.id],
+                    due_days=7,
+                ),
+                {"path": "/concurrent-supplement"},
+            )
+        except Exception as exc:
+            return exc
+        finally:
+            worker.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future3 = executor.submit(_supplement, leader1, candidate3)
+        future4 = executor.submit(_supplement, leader2, candidate4)
+        results = [future3.result(timeout=30), future4.result(timeout=30)]
+
+    successes = [item for item in results if isinstance(item, dict)]
+    conflicts = [item for item in results if isinstance(item, ConflictError)]
+    assert len(successes) == 1, results
+    assert len(conflicts) == 1, results
+    assert conflicts[0].code == 40901
+    db_session.expire_all()
+    active_after = list(
+        db_session.scalars(
+            select(ReviewAssignment).where(
+                ReviewAssignment.thesis_id == thesis.id,
+                ReviewAssignment.status != "cancelled",
+            )
+        )
+    )
+    assert len(active_after) == 2
+    assert db_session.get(Thesis, thesis.id).status == "REVIEWING"
+
+
+def test_expert_and_leader_cross_role_endpoints_return_403(
+    client: TestClient, db_session: Session
+) -> None:
+    school, college = _make_org(db_session, "SC-RBAC")
+    expert = _make_user(
+        db_session,
+        "rbac_expert",
+        school=school,
+        real_name="权限专家",
+        organization="权限机构",
+    )
+    leader = _make_user(
+        db_session,
+        "rbac_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="权限组长",
+        organization="权限机构",
+        is_external=True,
+    )
+    db_session.commit()
+    expert_headers = _headers(client, expert.username)
+    leader_headers = _headers(client, leader.username)
+    assert client.get("/api/v1/expert/leader/results", headers=expert_headers).json()["code"] == 40300
+    assert client.get("/api/v1/expert/assignments", headers=leader_headers).json()["code"] == 40300
+    assert client.get("/api/v1/expert/assignments").status_code == 401
+    assert client.get("/api/v1/expert/leader/results").status_code == 401
+    assert college.id != leader.id
