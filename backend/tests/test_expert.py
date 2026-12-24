@@ -3464,6 +3464,736 @@ def test_mysql8_cross_thesis_concurrent_mixed_operations_both_succeed(
         ) == 1
 
 
+def test_mysql8_cross_thesis_concurrent_first_submit_both_succeed(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_root", str(tmp_path / "uploads"))
+    school, college = _make_org(db_session, "SC-CROSS-FIRST-SUBMIT")
+    expert_school, _ = _make_org(db_session, "SC-CROSS-FIRST-SUBMIT-EXP")
+    uploader = _admin_uploader(db_session)
+    leader = _make_user(
+        db_session,
+        "cross_first_submit_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="首次交卷组长",
+        organization="外部评审组",
+        is_external=True,
+    )
+    expert_a = _make_user(
+        db_session,
+        "cross_first_submit_expert_a",
+        school=expert_school,
+        real_name="首次交卷专家甲",
+        organization="跨论文专家大学",
+    )
+    expert_b = _make_user(
+        db_session,
+        "cross_first_submit_expert_b",
+        school=expert_school,
+        real_name="首次交卷专家乙",
+        organization="跨论文专家大学",
+    )
+    rubric, items = _make_rubric(db_session)
+    item_id = items[0].id
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+    for round_no in range(1, 5):
+        thesis_a = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"FIRST-SUBMIT-A-{round_no}",
+            target=1,
+        )
+        thesis_b = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"FIRST-SUBMIT-B-{round_no}",
+            target=1,
+        )
+        _add_file(db_session, thesis_a, uploader, role="main_thesis", filename="first-a.pdf")
+        _add_file(db_session, thesis_b, uploader, role="main_thesis", filename="first-b.pdf")
+        assignment_a = _make_assignment(db_session, thesis_a, expert_a, leader, rubric)
+        assignment_b = _make_assignment(db_session, thesis_b, expert_b, leader, rubric)
+        db_session.commit()
+        thesis_a_id, thesis_b_id = thesis_a.id, thesis_b.id
+        assignment_a_id, assignment_b_id = assignment_a.id, assignment_b.id
+        expert_a_current = _current_user_for(expert_a)
+        expert_b_current = _current_user_for(expert_b)
+        barrier = threading.Barrier(2)
+
+        def _submit(
+            assignment_id: int,
+            expert: CurrentUser,
+            score: int,
+        ) -> dict | Exception:
+            worker = session_factory()
+            try:
+                worker.execute(
+                    select(ReviewAssignment.id).where(
+                        ReviewAssignment.id == assignment_id
+                    )
+                )
+                barrier.wait(timeout=20)
+                return service.submit_review(
+                    worker,
+                    expert,
+                    assignment_id,
+                    ReviewDraftRequest(
+                        comment="论文结构完整且论证充分，研究方法规范，符合本科毕业论文质量要求。",
+                        item_scores=[
+                            ReviewItemScoreInput(
+                                rubric_item_id=item_id,
+                                score=Decimal(score),
+                                remark="",
+                            )
+                        ],
+                    ),
+                    {"path": f"/cross-first-submit/{round_no}"},
+                )
+            except Exception as exc:
+                return exc
+            finally:
+                worker.close()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_a = executor.submit(
+                _submit, assignment_a_id, expert_a_current, 80
+            )
+            future_b = executor.submit(
+                _submit, assignment_b_id, expert_b_current, 90
+            )
+            results = [future_a.result(timeout=30), future_b.result(timeout=30)]
+        failures = [item for item in results if isinstance(item, Exception)]
+        assert failures == [], (round_no, failures)
+        assert all(isinstance(item, dict) for item in results)
+        db_session.rollback()
+        db_session.expire_all()
+        expectations = (
+            (thesis_a_id, assignment_a_id, Decimal("80.00"), "B"),
+            (thesis_b_id, assignment_b_id, Decimal("90.00"), "A"),
+        )
+        for thesis_id, assignment_id, avg_score, grade in expectations:
+            thesis = db_session.get(Thesis, thesis_id)
+            assignment = db_session.get(ReviewAssignment, assignment_id)
+            assert thesis is not None and thesis.status == "REVIEWED_PENDING"
+            assert thesis.avg_score == avg_score
+            assert thesis.final_grade == grade
+            assert assignment is not None and assignment.status == "submitted"
+            records = list(
+                db_session.scalars(
+                    select(ReviewRecord).where(
+                        ReviewRecord.assignment_id == assignment_id
+                    )
+                )
+            )
+            assert len(records) == 1
+            assert records[0].is_draft is False
+            assert records[0].total_score == avg_score
+            assert len(
+                list(
+                    db_session.scalars(
+                        select(ReviewItemScore).where(
+                            ReviewItemScore.record_id == records[0].id
+                        )
+                    )
+                )
+            ) == 1
+            assert len(
+                list(
+                    db_session.scalars(
+                        select(AuditLog).where(
+                            AuditLog.resource_type == "review_assignment",
+                            AuditLog.resource_id == str(assignment_id),
+                            AuditLog.action == "review_submit",
+                        )
+                    )
+                )
+            ) == 1
+            completion_notes = list(
+                db_session.scalars(
+                    select(Notification).where(
+                        Notification.related_thesis_id == thesis_id,
+                        Notification.category == "review_completed",
+                    )
+                )
+            )
+            assert len(completion_notes) == 1
+
+
+def test_mysql8_cross_thesis_concurrent_first_draft_both_succeed(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_root", str(tmp_path / "uploads"))
+    school, college = _make_org(db_session, "SC-CROSS-FIRST-DRAFT")
+    expert_school, _ = _make_org(db_session, "SC-CROSS-FIRST-DRAFT-EXP")
+    uploader = _admin_uploader(db_session)
+    leader = _make_user(
+        db_session,
+        "cross_first_draft_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="首次草稿组长",
+        organization="外部评审组",
+        is_external=True,
+    )
+    expert_a = _make_user(
+        db_session,
+        "cross_first_draft_expert_a",
+        school=expert_school,
+        real_name="首次草稿专家甲",
+        organization="跨论文专家大学",
+    )
+    expert_b = _make_user(
+        db_session,
+        "cross_first_draft_expert_b",
+        school=expert_school,
+        real_name="首次草稿专家乙",
+        organization="跨论文专家大学",
+    )
+    rubric, items = _make_rubric(db_session)
+    item_id = items[0].id
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+    for round_no in range(1, 5):
+        thesis_a = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"FIRST-DRAFT-A-{round_no}",
+            target=2,
+        )
+        thesis_b = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"FIRST-DRAFT-B-{round_no}",
+            target=2,
+        )
+        assignment_a = _make_assignment(db_session, thesis_a, expert_a, leader, rubric)
+        assignment_b = _make_assignment(db_session, thesis_b, expert_b, leader, rubric)
+        db_session.commit()
+        assignment_a_id, assignment_b_id = assignment_a.id, assignment_b.id
+        thesis_a_id, thesis_b_id = thesis_a.id, thesis_b.id
+        expert_a_current = _current_user_for(expert_a)
+        expert_b_current = _current_user_for(expert_b)
+        barrier = threading.Barrier(2)
+
+        def _save_draft(
+            assignment_id: int,
+            expert: CurrentUser,
+            score: int,
+            comment: str,
+        ) -> dict | Exception:
+            worker = session_factory()
+            try:
+                worker.execute(
+                    select(ReviewAssignment.id).where(
+                        ReviewAssignment.id == assignment_id
+                    )
+                )
+                barrier.wait(timeout=20)
+                return service.save_draft(
+                    worker,
+                    expert,
+                    assignment_id,
+                    ReviewDraftRequest(
+                        comment=comment,
+                        item_scores=[
+                            ReviewItemScoreInput(
+                                rubric_item_id=item_id,
+                                score=Decimal(score),
+                                remark="首存草稿",
+                            )
+                        ],
+                    ),
+                    {"path": f"/cross-first-draft/{round_no}"},
+                )
+            except Exception as exc:
+                return exc
+            finally:
+                worker.close()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_a = executor.submit(
+                _save_draft, assignment_a_id, expert_a_current, 11, "论文甲首次草稿"
+            )
+            future_b = executor.submit(
+                _save_draft, assignment_b_id, expert_b_current, 22, "论文乙首次草稿"
+            )
+            results = [future_a.result(timeout=30), future_b.result(timeout=30)]
+        failures = [item for item in results if isinstance(item, Exception)]
+        assert failures == [], (round_no, failures)
+        assert all(isinstance(item, dict) for item in results)
+        db_session.rollback()
+        db_session.expire_all()
+        expectations = (
+            (thesis_a_id, assignment_a_id, Decimal("11.00"), "论文甲首次草稿"),
+            (thesis_b_id, assignment_b_id, Decimal("22.00"), "论文乙首次草稿"),
+        )
+        for thesis_id, assignment_id, score, comment in expectations:
+            thesis = db_session.get(Thesis, thesis_id)
+            assignment = db_session.get(ReviewAssignment, assignment_id)
+            assert thesis is not None and thesis.status == "REVIEWING"
+            assert assignment is not None and assignment.status == "draft"
+            records = list(
+                db_session.scalars(
+                    select(ReviewRecord).where(
+                        ReviewRecord.assignment_id == assignment_id
+                    )
+                )
+            )
+            assert len(records) == 1
+            assert records[0].is_draft is True
+            assert records[0].comment == comment
+            scores = list(
+                db_session.scalars(
+                    select(ReviewItemScore).where(
+                        ReviewItemScore.record_id == records[0].id
+                    )
+                )
+            )
+            assert len(scores) == 1 and scores[0].score == score
+            assert len(
+                list(
+                    db_session.scalars(
+                        select(AuditLog).where(
+                            AuditLog.resource_type == "review_assignment",
+                            AuditLog.resource_id == str(assignment_id),
+                            AuditLog.action == "review_draft_save",
+                        )
+                    )
+                )
+            ) == 1
+            assert db_session.scalar(
+                select(Notification.id).where(
+                    Notification.related_thesis_id == thesis_id
+                )
+            ) is None
+
+
+def test_mysql8_cross_thesis_mixed_first_submit_and_first_draft_both_succeed(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_root", str(tmp_path / "uploads"))
+    school, college = _make_org(db_session, "SC-CROSS-MIX-WRITE")
+    expert_school, _ = _make_org(db_session, "SC-CROSS-MIX-WRITE-EXP")
+    uploader = _admin_uploader(db_session)
+    leader = _make_user(
+        db_session,
+        "cross_mix_write_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="混合写入组长",
+        organization="外部评审组",
+        is_external=True,
+    )
+    submit_expert = _make_user(
+        db_session,
+        "cross_mix_write_submit",
+        school=expert_school,
+        real_name="混合写入提交专家",
+        organization="跨论文专家大学",
+    )
+    draft_expert = _make_user(
+        db_session,
+        "cross_mix_write_draft",
+        school=expert_school,
+        real_name="混合写入草稿专家",
+        organization="跨论文专家大学",
+    )
+    rubric, items = _make_rubric(db_session)
+    item_id = items[0].id
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+    for round_no in range(1, 5):
+        submit_thesis = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"MIX-WRITE-SUBMIT-{round_no}",
+            target=1,
+        )
+        draft_thesis = _make_thesis(
+            db_session,
+            school,
+            college,
+            uploader,
+            f"MIX-WRITE-DRAFT-{round_no}",
+            target=2,
+        )
+        _add_file(
+            db_session,
+            submit_thesis,
+            uploader,
+            role="main_thesis",
+            filename="mix-write-submit.pdf",
+        )
+        submit_assignment = _make_assignment(
+            db_session, submit_thesis, submit_expert, leader, rubric
+        )
+        draft_assignment = _make_assignment(
+            db_session, draft_thesis, draft_expert, leader, rubric
+        )
+        db_session.commit()
+        submit_thesis_id = submit_thesis.id
+        draft_thesis_id = draft_thesis.id
+        submit_assignment_id = submit_assignment.id
+        draft_assignment_id = draft_assignment.id
+        submit_current = _current_user_for(submit_expert)
+        draft_current = _current_user_for(draft_expert)
+        barrier = threading.Barrier(2)
+
+        def _submit() -> dict | Exception:
+            worker = session_factory()
+            try:
+                worker.execute(
+                    select(ReviewAssignment.id).where(
+                        ReviewAssignment.id == submit_assignment_id
+                    )
+                )
+                barrier.wait(timeout=20)
+                return service.submit_review(
+                    worker,
+                    submit_current,
+                    submit_assignment_id,
+                    ReviewDraftRequest(
+                        comment="论文结构完整且论证充分，研究方法规范，符合本科毕业论文质量要求。",
+                        item_scores=[
+                            ReviewItemScoreInput(
+                                rubric_item_id=item_id,
+                                score=Decimal("88"),
+                                remark="",
+                            )
+                        ],
+                    ),
+                    {"path": f"/cross-mix-write-submit/{round_no}"},
+                )
+            except Exception as exc:
+                return exc
+            finally:
+                worker.close()
+
+        def _draft() -> dict | Exception:
+            worker = session_factory()
+            try:
+                worker.execute(
+                    select(ReviewAssignment.id).where(
+                        ReviewAssignment.id == draft_assignment_id
+                    )
+                )
+                barrier.wait(timeout=20)
+                return service.save_draft(
+                    worker,
+                    draft_current,
+                    draft_assignment_id,
+                    ReviewDraftRequest(
+                        comment="论文乙仍在阅读中的完整草稿",
+                        item_scores=[
+                            ReviewItemScoreInput(
+                                rubric_item_id=item_id,
+                                score=Decimal("33"),
+                                remark="首次草稿",
+                            )
+                        ],
+                    ),
+                    {"path": f"/cross-mix-write-draft/{round_no}"},
+                )
+            except Exception as exc:
+                return exc
+            finally:
+                worker.close()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            submit_future = executor.submit(_submit)
+            draft_future = executor.submit(_draft)
+            results = [
+                submit_future.result(timeout=30),
+                draft_future.result(timeout=30),
+            ]
+        failures = [item for item in results if isinstance(item, Exception)]
+        assert failures == [], (round_no, failures)
+        assert all(isinstance(item, dict) for item in results)
+        db_session.rollback()
+        db_session.expire_all()
+        submitted_thesis = db_session.get(Thesis, submit_thesis_id)
+        draft_thesis_row = db_session.get(Thesis, draft_thesis_id)
+        submitted_assignment = db_session.get(
+            ReviewAssignment, submit_assignment_id
+        )
+        draft_assignment_row = db_session.get(
+            ReviewAssignment, draft_assignment_id
+        )
+        assert submitted_thesis is not None
+        assert submitted_thesis.status == "REVIEWED_PENDING"
+        assert submitted_thesis.avg_score == Decimal("88.00")
+        assert submitted_thesis.final_grade == "B"
+        assert draft_thesis_row is not None and draft_thesis_row.status == "REVIEWING"
+        assert submitted_assignment is not None
+        assert submitted_assignment.status == "submitted"
+        assert draft_assignment_row is not None
+        assert draft_assignment_row.status == "draft"
+        submitted_record = db_session.scalar(
+            select(ReviewRecord).where(
+                ReviewRecord.assignment_id == submit_assignment_id
+            )
+        )
+        draft_record = db_session.scalar(
+            select(ReviewRecord).where(
+                ReviewRecord.assignment_id == draft_assignment_id
+            )
+        )
+        assert submitted_record is not None and submitted_record.is_draft is False
+        assert draft_record is not None
+        assert draft_record.is_draft is True
+        assert draft_record.comment == "论文乙仍在阅读中的完整草稿"
+        assert len(
+            list(
+                db_session.scalars(
+                    select(Notification).where(
+                        Notification.related_thesis_id == submit_thesis_id,
+                        Notification.category == "review_completed",
+                    )
+                )
+            )
+        ) == 1
+        assert db_session.scalar(
+            select(Notification.id).where(
+                Notification.related_thesis_id == draft_thesis_id
+            )
+        ) is None
+
+
+def test_mysql8_same_task_concurrent_draft_and_submit_no_duplicate_record(
+    _mysql_engine: Engine | None,
+    db_session: Session,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if _mysql_engine is None:
+        pytest.skip("仅在 TEST_DATABASE_URL 指向 MySQL 8 测试库时执行真实并发事务")
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_root", str(tmp_path / "uploads"))
+    school, college = _make_org(db_session, "SC-SAME-TASK")
+    expert_school, _ = _make_org(db_session, "SC-SAME-TASK-EXP")
+    uploader = _admin_uploader(db_session)
+    leader = _make_user(
+        db_session,
+        "same_task_leader",
+        role=UserRole.EXPERT_LEADER,
+        real_name="同任务并发组长",
+        organization="外部评审组",
+        is_external=True,
+    )
+    expert = _make_user(
+        db_session,
+        "same_task_expert",
+        school=expert_school,
+        real_name="同任务并发专家",
+        organization="同任务专家大学",
+    )
+    rubric, items = _make_rubric(
+        db_session,
+        item_scores=[Decimal("60.00"), Decimal("40.00")],
+    )
+    item_ids = [item.id for item in items]
+    thesis = _make_thesis(db_session, school, college, uploader, "SAME-TASK-1", target=2)
+    _add_file(db_session, thesis, uploader, role="main_thesis", filename="same-task.pdf")
+    assignment = _make_assignment(db_session, thesis, expert, leader, rubric)
+    db_session.commit()
+    assignment_id = assignment.id
+    thesis_id = thesis.id
+    expert_current = _current_user_for(expert)
+    session_factory = sessionmaker(
+        bind=_mysql_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+    draft_barrier = threading.Barrier(2)
+
+    def _save_draft(score: int, comment: str) -> dict | Exception:
+        worker = session_factory()
+        try:
+            worker.execute(
+                select(ReviewAssignment.id).where(
+                    ReviewAssignment.id == assignment_id
+                )
+            )
+            draft_barrier.wait(timeout=20)
+            return service.save_draft(
+                worker,
+                expert_current,
+                assignment_id,
+                ReviewDraftRequest(
+                    comment=comment,
+                    item_scores=[
+                        ReviewItemScoreInput(
+                            rubric_item_id=item_ids[0],
+                            score=Decimal(score),
+                            remark="并发草稿",
+                        )
+                    ],
+                ),
+                {"path": "/same-task-draft"},
+            )
+        except Exception as exc:
+            return exc
+        finally:
+            worker.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        draft_future_a = executor.submit(_save_draft, 10, "同任务并发草稿甲")
+        draft_future_b = executor.submit(_save_draft, 20, "同任务并发草稿乙")
+        draft_results = [
+            draft_future_a.result(timeout=30),
+            draft_future_b.result(timeout=30),
+        ]
+    assert all(isinstance(item, dict) for item in draft_results), draft_results
+    db_session.rollback()
+    db_session.expire_all()
+    records_after_draft = list(
+        db_session.scalars(
+            select(ReviewRecord).where(ReviewRecord.assignment_id == assignment_id)
+        )
+    )
+    assert len(records_after_draft) == 1
+    assert records_after_draft[0].is_draft is True
+    assert records_after_draft[0].comment in {
+        "同任务并发草稿甲",
+        "同任务并发草稿乙",
+    }
+    draft_scores = list(
+        db_session.scalars(
+            select(ReviewItemScore).where(
+                ReviewItemScore.record_id == records_after_draft[0].id
+            )
+        )
+    )
+    assert len(draft_scores) == 1
+
+    submit_barrier = threading.Barrier(2)
+
+    def _submit(score_a: int, score_b: int) -> dict | Exception:
+        worker = session_factory()
+        try:
+            worker.execute(
+                select(ReviewAssignment.id).where(
+                    ReviewAssignment.id == assignment_id
+                )
+            )
+            submit_barrier.wait(timeout=20)
+            return service.submit_review(
+                worker,
+                expert_current,
+                assignment_id,
+                ReviewDraftRequest(
+                    comment="论文结构完整且论证充分，研究方法规范，符合本科毕业论文质量要求。",
+                    item_scores=[
+                        ReviewItemScoreInput(
+                            rubric_item_id=item_ids[0],
+                            score=Decimal(score_a),
+                            remark="",
+                        ),
+                        ReviewItemScoreInput(
+                            rubric_item_id=item_ids[1],
+                            score=Decimal(score_b),
+                            remark="",
+                        ),
+                    ],
+                ),
+                {"path": "/same-task-submit"},
+            )
+        except Exception as exc:
+            return exc
+        finally:
+            worker.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        submit_future_a = executor.submit(_submit, 40, 30)
+        submit_future_b = executor.submit(_submit, 45, 35)
+        submit_results = [
+            submit_future_a.result(timeout=30),
+            submit_future_b.result(timeout=30),
+        ]
+    successes = [item for item in submit_results if isinstance(item, dict)]
+    conflicts = [item for item in submit_results if isinstance(item, ConflictError)]
+    assert len(successes) == 1, submit_results
+    assert len(conflicts) == 1, submit_results
+    assert conflicts[0].code == 40901
+    db_session.rollback()
+    db_session.expire_all()
+    records_after_submit = list(
+        db_session.scalars(
+            select(ReviewRecord).where(ReviewRecord.assignment_id == assignment_id)
+        )
+    )
+    assert len(records_after_submit) == 1
+    assert records_after_submit[0].is_draft is False
+    submit_scores = list(
+        db_session.scalars(
+            select(ReviewItemScore).where(
+                ReviewItemScore.record_id == records_after_submit[0].id
+            )
+        )
+    )
+    assert len(submit_scores) == 2
+    assert {row.rubric_item_id for row in submit_scores} == set(item_ids)
+    refreshed_assignment = db_session.get(ReviewAssignment, assignment_id)
+    assert refreshed_assignment is not None
+    assert refreshed_assignment.status == "submitted"
+    refreshed_thesis = db_session.get(Thesis, thesis_id)
+    assert refreshed_thesis is not None and refreshed_thesis.status == "REVIEWING"
+    submit_audits = list(
+        db_session.scalars(
+            select(AuditLog).where(
+                AuditLog.resource_type == "review_assignment",
+                AuditLog.resource_id == str(assignment_id),
+                AuditLog.action == "review_submit",
+            )
+        )
+    )
+    assert len(submit_audits) == 1
+
+
 def test_expert_and_leader_cross_role_endpoints_return_403(
     client: TestClient, db_session: Session
 ) -> None:

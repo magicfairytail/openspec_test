@@ -847,7 +847,6 @@ def _upsert_review_record(
     record = db.scalar(
         select(ReviewRecord)
         .where(ReviewRecord.assignment_id == assignment.id)
-        .with_for_update()
         .execution_options(populate_existing=True)
     )
     if record is None:
@@ -955,6 +954,7 @@ def save_draft(
     thesis_id, owner_id = int(meta.thesis_id), int(meta.expert_user_id)
     if owner_id != current_user.id:
         raise ForbiddenError("无权访问该评审任务")
+    _enable_mysql_read_committed(db)
     try:
         # 与正式提交采用一致的 theses -> review_assignments 锁顺序，避免草稿与提交竞态覆盖。
         thesis = db.scalar(
@@ -1132,6 +1132,7 @@ def submit_review(
     thesis_id, owner_id = int(meta.thesis_id), int(meta.expert_user_id)
     if owner_id != current_user.id:
         raise ForbiddenError("无权访问该评审任务")
+    _enable_mysql_read_committed(db)
 
     try:
         thesis = db.scalar(
@@ -1487,17 +1488,22 @@ def _current_round_no(db: Session, thesis_id: int) -> int:
     return int(value) if value is not None else 1
 
 
-def _begin_review_mutation(db: Session, thesis_id: int) -> datetime | None:
-    """读取请求快照中的论文代际，并为 MySQL 事务启用无范围 gap-lock 的读已提交。"""
-    baseline = db.scalar(
-        select(Thesis.updated_at).where(Thesis.id == thesis_id)
-    )
+def _enable_mysql_read_committed(db: Session) -> None:
+    """结束只读请求事务，并仅为本次新事务启用无范围 gap-lock 的读已提交。"""
     bind = db.get_bind()
     if bind is not None and bind.dialect.name == "mysql":
         # 认证依赖可能已建立 REPEATABLE READ 快照；回滚只读事务后，仅为本次新事务
-        # 设置 READ COMMITTED，避免不存在的 assignment 范围锁住全表 supremum。
+        # 设置 READ COMMITTED，避免不存在的子记录范围锁住全表 supremum。
         db.rollback()
         db.execute(text("SET TRANSACTION ISOLATION LEVEL READ COMMITTED"))
+
+
+def _begin_review_mutation(db: Session, thesis_id: int) -> datetime | None:
+    """读取请求快照中的论文代际，并切换为无范围 gap-lock 的 MySQL 读已提交事务。"""
+    baseline = db.scalar(
+        select(Thesis.updated_at).where(Thesis.id == thesis_id)
+    )
+    _enable_mysql_read_committed(db)
     return baseline
 
 
