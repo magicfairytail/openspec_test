@@ -10,6 +10,10 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
 from app.core.deps import build_current_user
 from app.core.enums import (
     RecheckStatus,
@@ -44,9 +48,6 @@ from app.modules.academic_affairs.schemas import (
     RectifyRequest,
     VerifyRequest,
 )
-from fastapi.testclient import TestClient
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session, sessionmaker
 
 PREFIX = "/api/v1/academic-affairs"
 
@@ -1503,10 +1504,11 @@ def test_mysql_batch_approve_row_lock_serializes_concurrent_versions(
         pytest.skip("需要 TEST_DATABASE_URL 指向真实 MySQL；SQLite 不能证明行锁")
     import threading
 
+    from sqlalchemy.orm import sessionmaker
+
     from app.core.deps import build_current_user
     from app.core.exceptions import ConflictError
     from app.modules.academic_affairs.schemas import BatchApproveRequest
-    from sqlalchemy.orm import sessionmaker
 
     seed_database(db_session)
     cs = _user(db_session, "cs_scu")
