@@ -1,0 +1,258 @@
+{
+  "scenario": "province_school_college_statistics_reconciliation",
+  "status": "passed",
+  "executed_at": "2026-12-25T11:26:06.159094+08:00",
+  "main_tag": "clean-main-1225",
+  "failure_tag": "clean-fail-1225",
+  "base_url": "http://127.0.0.1:8000",
+  "province": {
+    "expected_kpi": {
+      "total_theses": 5,
+      "sampled_count": 5,
+      "published_count": 5,
+      "passed_count": 2,
+      "failed_count": 3,
+      "pass_rate": 40.0,
+      "reviewing_count": 0,
+      "rectified_closed_count": 3,
+      "rechecking_total": 0,
+      "school_count": 2,
+      "avg_score": 66.6,
+      "avg_plagiarism_rate": 11.25,
+      "expert_count": 7,
+      "recheck_count": 3
+    },
+    "actual_kpi": {
+      "total_theses": 5,
+      "sampled_count": 5,
+      "published_count": 5,
+      "passed_count": 2,
+      "failed_count": 3,
+      "pass_rate": 40.0,
+      "reviewing_count": 0,
+      "rectified_closed_count": 3,
+      "rechecking_total": 0,
+      "school_count": 2,
+      "expert_count": 7,
+      "recheck_count": 3,
+      "avg_score": 66.6,
+      "avg_plagiarism_rate": 11.25
+    },
+    "grade_distribution": {
+      "A": 1,
+      "B": 1,
+      "C": 0,
+      "D": 3
+    },
+    "month": "2026-12",
+    "monthly_trend_row": {
+      "month": "2026-12",
+      "pv": 25,
+      "uv": 10,
+      "theses": 5,
+      "submitted_count": 5,
+      "sampled_count": 5,
+      "reviewed_count": 5
+    },
+    "recent_batch_ids": [
+      1,
+      2
+    ]
+  },
+  "scopes": {
+    "main": {
+      "school_id": 3,
+      "college_id": 3,
+      "sampling_batch_ids": [
+        1
+      ],
+      "school_summary": {
+        "draft_total": 0,
+        "submitted_to_school_total": 1,
+        "submitted_to_institute_total": 1,
+        "sampled_total": 1,
+        "not_sampled_total": 0,
+        "reviewed_total": 1,
+        "rechecking_total": 0
+      },
+      "college_summary": {
+        "draft_total": 0,
+        "submitted_to_school_total": 1,
+        "sampled_total": 1,
+        "not_sampled_total": 0,
+        "reviewed_total": 1,
+        "rechecking_total": 0,
+        "returned_total": 0,
+        "rectifying_total": 0
+      },
+      "expected_school_summary": {
+        "draft_total": 0,
+        "submitted_to_school_total": 1,
+        "submitted_to_institute_total": 1,
+        "sampled_total": 1,
+        "not_sampled_total": 0,
+        "reviewed_total": 1,
+        "rechecking_total": 0
+      },
+      "expected_college_summary": {
+        "draft_total": 0,
+        "submitted_to_school_total": 1,
+        "sampled_total": 1,
+        "not_sampled_total": 0,
+        "reviewed_total": 1,
+        "rechecking_total": 0,
+        "returned_total": 0,
+        "rectifying_total": 0
+      },
+      "dashboard_ranking": {
+        "school_id": 3,
+        "school_code": "SCCLEANMAIN1225",
+        "school_name": "YYY22联调大学-clean-main-1225",
+        "count": 1,
+        "total_theses": 1,
+        "sampled_count": 1,
+        "passed_count": 1,
+        "published_count": 1,
+        "pass_rate": 100.0
+      }
+    },
+    "failure": {
+      "school_id": 4,
+      "college_id": 4,
+      "sampling_batch_ids": [
+        2
+      ],
+      "school_summary": {
+        "draft_total": 0,
+        "submitted_to_school_total": 4,
+        "submitted_to_institute_total": 4,
+        "sampled_total": 4,
+        "not_sampled_total": 0,
+        "reviewed_total": 4,
+        "rechecking_total": 0
+      },
+      "college_summary": {
+        "draft_total": 0,
+        "submitted_to_school_total": 4,
+        "sampled_total": 4,
+        "not_sampled_total": 0,
+        "reviewed_total": 4,
+        "rechecking_total": 0,
+        "returned_total": 0,
+        "rectifying_total": 0
+      },
+      "expected_school_summary": {
+        "draft_total": 0,
+        "submitted_to_school_total": 4,
+        "submitted_to_institute_total": 4,
+        "sampled_total": 4,
+        "not_sampled_total": 0,
+        "reviewed_total": 4,
+        "rechecking_total": 0
+      },
+      "expected_college_summary": {
+        "draft_total": 0,
+        "submitted_to_school_total": 4,
+        "sampled_total": 4,
+        "not_sampled_total": 0,
+        "reviewed_total": 4,
+        "rechecking_total": 0,
+        "returned_total": 0,
+        "rectifying_total": 0
+      },
+      "dashboard_ranking": {
+        "school_id": 4,
+        "school_code": "SRCLEANFAIL1225",
+        "school_name": "YYY22不合格联调大学-clean-fail-1225",
+        "count": 4,
+        "total_theses": 4,
+        "sampled_count": 4,
+        "passed_count": 1,
+        "published_count": 4,
+        "pass_rate": 25.0
+      }
+    }
+  },
+  "steps": [
+    {
+      "step": "登录统计核对：评估院管理员",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "登录统计核对：合格论文主链路 教务处",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "登录统计核对：合格论文主链路 学院",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "登录统计核对：不合格论文分支 教务处",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "登录统计核对：不合格论文分支 学院",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "省端评估院大屏统计",
+      "method": "GET",
+      "path": "/api/v1/institute/dashboard/overview",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "main 学校结果统计摘要",
+      "method": "GET",
+      "path": "/api/v1/academic-affairs/results/summary",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "main 学院结果统计摘要",
+      "method": "GET",
+      "path": "/api/v1/college/results/summary",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "failure 学校结果统计摘要",
+      "method": "GET",
+      "path": "/api/v1/academic-affairs/results/summary",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "failure 学院结果统计摘要",
+      "method": "GET",
+      "path": "/api/v1/college/results/summary",
+      "status": 200,
+      "code": 0
+    }
+  ],
+  "database_snapshot": {
+    "non_draft_theses": 5,
+    "latest_feedback_theses": 5,
+    "feedback_rows": 7
+  },
+  "notes": [
+    "API 返回值逐字段与按冻结口径独立计算的 MySQL 聚合结果比较。",
+    "校级摘要的 submitted_to_school_total 与院级总数一致。",
+    "省端 KPI、等级分布、高校排行、最近批次与月度趋势均与实库数据一致。"
+  ]
+}
