@@ -1,0 +1,1175 @@
+{
+  "scenario": "qualified_thesis_main_flow",
+  "status": "passed",
+  "executed_at": "2026-12-25T10:27:16.027314+08:00",
+  "run_tag": "y22-1225-05",
+  "base_url": "http://127.0.0.1:8000",
+  "database": {
+    "host": "127.0.0.1",
+    "port": 3307,
+    "name": "thesis_spotcheck_integration"
+  },
+  "identifiers": {
+    "school_id": 7,
+    "college_id": 6,
+    "thesis_id": 4,
+    "thesis_code": "SC2687951145CA",
+    "rubric_id": 7,
+    "batch_id": 3,
+    "batch_code": "SB20262026122502271571E5",
+    "assignment_ids": {
+      "甲": 5,
+      "乙": 6
+    },
+    "expert_user_ids": [
+      24,
+      25
+    ]
+  },
+  "payload_hashes": {
+    "plagiarism_report": "0619b3c24f0758e3982547ed288b4fce8215abf8da7716241b9b9c1a38e00275",
+    "main_thesis": "1462d8187816e41ad55f4dbb9c0e390c970b1f85cca3aae701bed44f767edd7b",
+    "attachment": "16bfbf970360825fc2d5912a1a1b0461ba5b9b07d1bb79572a2ee417a6b2af63"
+  },
+  "steps": [
+    {
+      "step": "服务与 MySQL 健康检查",
+      "method": "GET",
+      "path": "/api/v1/health",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "登录：评估院管理员",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "评估院建立评审模板",
+      "method": "POST",
+      "path": "/api/v1/institute/rubrics",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "discipline_category": "工学",
+        "is_default": true
+      }
+    },
+    {
+      "step": "评估院建立新校教务处账号与空壳学校",
+      "method": "POST",
+      "path": "/api/v1/institute/accounts",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "username": "jwc_y22_1225_05",
+        "role": "academic_affairs"
+      }
+    },
+    {
+      "step": "登录：新校教务处临时密码",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "首次改密：jwc_y22_1225_05",
+      "method": "POST",
+      "path": "/api/v1/auth/change-password",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "改密后重新登录：新校教务处",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "权限守卫：学校档案未完善禁止院系管理",
+      "method": "GET",
+      "path": "/api/v1/academic-affairs/colleges",
+      "status": 403,
+      "code": 40301
+    },
+    {
+      "step": "教务处完善学校档案",
+      "method": "PUT",
+      "path": "/api/v1/academic-affairs/school-profile",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "教务处建立二级学院",
+      "method": "POST",
+      "path": "/api/v1/academic-affairs/colleges",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "教务处建立二级学院账号",
+      "method": "POST",
+      "path": "/api/v1/academic-affairs/college-accounts",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "username": "col_y22_1225_05",
+        "college_id": 6
+      }
+    },
+    {
+      "step": "登录：学院账号临时密码",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "首次改密：col_y22_1225_05",
+      "method": "POST",
+      "path": "/api/v1/auth/change-password",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "改密后重新登录：学院账号",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "评估院建立校外专家账号：甲",
+      "method": "POST",
+      "path": "/api/v1/institute/accounts",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "username": "exp1_y22_1225_05",
+        "role": "expert",
+        "is_external": true
+      }
+    },
+    {
+      "step": "登录：专家甲临时密码",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "首次改密：exp1_y22_1225_05",
+      "method": "POST",
+      "path": "/api/v1/auth/change-password",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "改密后重新登录：专家甲",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "专家甲完成最小必要建档",
+      "method": "POST",
+      "path": "/api/v1/expert/onboarding",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "profile_completed": true,
+        "major_field": "计算机科学与技术"
+      }
+    },
+    {
+      "step": "评估院建立校外专家账号：乙",
+      "method": "POST",
+      "path": "/api/v1/institute/accounts",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "username": "exp2_y22_1225_05",
+        "role": "expert",
+        "is_external": true
+      }
+    },
+    {
+      "step": "登录：专家乙临时密码",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "首次改密：exp2_y22_1225_05",
+      "method": "POST",
+      "path": "/api/v1/auth/change-password",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "改密后重新登录：专家乙",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "专家乙完成最小必要建档",
+      "method": "POST",
+      "path": "/api/v1/expert/onboarding",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "profile_completed": true,
+        "major_field": "计算机科学与技术"
+      }
+    },
+    {
+      "step": "学院创建论文草稿",
+      "method": "POST",
+      "path": "/api/v1/college/theses",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "graduation_year": 2026,
+        "discipline_category": "工学"
+      }
+    },
+    {
+      "step": "学院上传 plagiarism_report",
+      "method": "POST",
+      "path": "/api/v1/college/theses/4/files",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "file_role": "plagiarism_report",
+        "bytes": 463,
+        "sha256": "0619b3c24f0758e3982547ed288b4fce8215abf8da7716241b9b9c1a38e00275"
+      }
+    },
+    {
+      "step": "学院上传 main_thesis",
+      "method": "POST",
+      "path": "/api/v1/college/theses/4/files",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "file_role": "main_thesis",
+        "bytes": 603,
+        "sha256": "1462d8187816e41ad55f4dbb9c0e390c970b1f85cca3aae701bed44f767edd7b"
+      }
+    },
+    {
+      "step": "学院上传 attachment",
+      "method": "POST",
+      "path": "/api/v1/college/theses/4/files",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "file_role": "attachment",
+        "bytes": 551,
+        "sha256": "16bfbf970360825fc2d5912a1a1b0461ba5b9b07d1bb79572a2ee417a6b2af63"
+      }
+    },
+    {
+      "step": "学院上传主稿后重新确认盲审匿名合规",
+      "method": "PUT",
+      "path": "/api/v1/college/theses/4",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "学院正式提交至学校审核",
+      "method": "POST",
+      "path": "/api/v1/college/theses/4/submit",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "教务处查看校审队列",
+      "method": "GET",
+      "path": "/api/v1/academic-affairs/theses/audit-queue",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "教务处校审通过并上报",
+      "method": "POST",
+      "path": "/api/v1/academic-affairs/theses/batch-approve",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "评估院配置联调抽检规则",
+      "method": "PUT",
+      "path": "/api/v1/institute/sampling-rule",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "评估院生成抽检批次",
+      "method": "POST",
+      "path": "/api/v1/institute/sampling-batches/generate",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "graduation_year": 2026
+      }
+    },
+    {
+      "step": "评估院核对抽中论文明细",
+      "method": "GET",
+      "path": "/api/v1/institute/sampling-batches/3/items",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "登录：专家组组长",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "组长查看待派发池",
+      "method": "GET",
+      "path": "/api/v1/expert/leader/dispatch-pool",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "组长查询可用专家（含同校回避过滤）",
+      "method": "GET",
+      "path": "/api/v1/expert/leader/available-experts",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "组长手动派发两位专家",
+      "method": "POST",
+      "path": "/api/v1/expert/leader/dispatch",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "target_expert_count": 2,
+        "dispatch_mode": "manual"
+      }
+    },
+    {
+      "step": "专家甲查看匿名任务列表",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "专家甲查看双盲任务详情",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments/5",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "专家甲原生 PDF 预览",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments/5/preview-pdf",
+      "status": 200
+    },
+    {
+      "step": "专家甲下载匿名材料包",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments/5/download-bundle",
+      "status": 200
+    },
+    {
+      "step": "专家乙查看匿名任务列表",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "专家乙查看双盲任务详情",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments/6",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "专家乙原生 PDF 预览",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments/6/preview-pdf",
+      "status": 200
+    },
+    {
+      "step": "专家乙下载匿名材料包",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments/6/download-bundle",
+      "status": 200
+    },
+    {
+      "step": "越权拒绝：专家不可查看他人任务",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments/6",
+      "status": 403,
+      "code": 40300
+    },
+    {
+      "step": "越权拒绝：学院不可访问评估院大屏",
+      "method": "GET",
+      "path": "/api/v1/institute/dashboard/overview",
+      "status": 403,
+      "code": 40300
+    },
+    {
+      "step": "越权拒绝：教务处不可访问组长结果池",
+      "method": "GET",
+      "path": "/api/v1/expert/leader/results",
+      "status": 403,
+      "code": 40300
+    },
+    {
+      "step": "专家甲保存并恢复评分草稿",
+      "method": "POST",
+      "path": "/api/v1/expert/assignments/5/save-draft",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "专家甲重新打开草稿",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments/5",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "两位专家真实并发提交评分",
+      "method": "POST",
+      "path": "/api/v1/expert/assignments/{assignment_id}/submit",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "concurrency": 2,
+        "submitted_scores": [
+          78.0,
+          88.0
+        ]
+      }
+    },
+    {
+      "step": "组长查看评审结果池",
+      "method": "GET",
+      "path": "/api/v1/expert/leader/results",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "组长查看实名评审明细",
+      "method": "GET",
+      "path": "/api/v1/expert/leader/results/4",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "组长下载论文材料包",
+      "method": "GET",
+      "path": "/api/v1/expert/leader/results/4/download-bundle",
+      "status": 200
+    },
+    {
+      "step": "组长发布自动脱敏匿名反馈",
+      "method": "POST",
+      "path": "/api/v1/expert/leader/results/4/feedback",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "教务处查看结果列表",
+      "method": "GET",
+      "path": "/api/v1/academic-affairs/results",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "教务处查看结果详情",
+      "method": "GET",
+      "path": "/api/v1/academic-affairs/results/4",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "学院查看本人结果列表",
+      "method": "GET",
+      "path": "/api/v1/college/results",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "学院查看结果详情",
+      "method": "GET",
+      "path": "/api/v1/college/results/4",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "教务处导出结果 PDF",
+      "method": "GET",
+      "path": "/api/v1/academic-affairs/results/4/export-pdf",
+      "status": 200
+    },
+    {
+      "step": "学院导出结果 PDF",
+      "method": "GET",
+      "path": "/api/v1/college/results/4/export-pdf",
+      "status": 200
+    },
+    {
+      "step": "站内消息送达：academic_affairs/college_submission",
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "matched": 1,
+        "thesis_id": 4,
+        "content_contains": null
+      }
+    },
+    {
+      "step": "站内消息送达：academic_affairs/review_feedback_published",
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "matched": 1,
+        "thesis_id": 4,
+        "content_contains": null
+      }
+    },
+    {
+      "step": "站内消息送达：college/review_feedback_published",
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "matched": 1,
+        "thesis_id": 4,
+        "content_contains": null
+      }
+    },
+    {
+      "step": "站内消息送达：expert_leader/new_batch",
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "matched": 1,
+        "thesis_id": null,
+        "content_contains": "SB20262026122502271571E5"
+      }
+    },
+    {
+      "step": "站内消息送达：expert_leader/review_completed",
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "matched": 1,
+        "thesis_id": 4,
+        "content_contains": null
+      }
+    },
+    {
+      "step": "站内消息送达：expert_甲/expert_dispatch",
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "matched": 1,
+        "thesis_id": 4,
+        "content_contains": null
+      }
+    },
+    {
+      "step": "站内消息送达：expert_乙/expert_dispatch",
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "status": 200,
+      "code": 0,
+      "detail": {
+        "matched": 1,
+        "thesis_id": 4,
+        "content_contains": null
+      }
+    },
+    {
+      "step": "教务处结果统计摘要",
+      "method": "GET",
+      "path": "/api/v1/academic-affairs/results/summary",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "学院结果统计摘要",
+      "method": "GET",
+      "path": "/api/v1/college/results/summary",
+      "status": 200,
+      "code": 0
+    },
+    {
+      "step": "评估院数据大屏摘要",
+      "method": "GET",
+      "path": "/api/v1/institute/dashboard/overview",
+      "status": 200,
+      "code": 0
+    }
+  ],
+  "permission_checks": [
+    {
+      "actor": "academic_affairs",
+      "method": "GET",
+      "path": "/api/v1/academic-affairs/colleges",
+      "reason": "school_profile_onboarding_required",
+      "status": 403
+    },
+    {
+      "actor": "expert",
+      "method": "GET",
+      "path": "/api/v1/expert/assignments/6",
+      "reason": "专家不可查看他人任务",
+      "status": 403
+    },
+    {
+      "actor": "college",
+      "method": "GET",
+      "path": "/api/v1/institute/dashboard/overview",
+      "reason": "学院不可访问评估院大屏",
+      "status": 403
+    },
+    {
+      "actor": "academic_affairs",
+      "method": "GET",
+      "path": "/api/v1/expert/leader/results",
+      "reason": "教务处不可访问组长结果池",
+      "status": 403
+    }
+  ],
+  "notifications_received": {
+    "academic_affairs": [
+      "college_submission",
+      "review_feedback_published"
+    ],
+    "college": [
+      "review_feedback_published"
+    ],
+    "expert_leader": [
+      "new_batch",
+      "review_completed"
+    ],
+    "expert_甲": [
+      "expert_dispatch"
+    ],
+    "expert_乙": [
+      "expert_dispatch"
+    ]
+  },
+  "statistics_snapshot": {
+    "academic_affairs": {
+      "draft_total": 0,
+      "submitted_to_school_total": 1,
+      "submitted_to_institute_total": 1,
+      "sampled_total": 1,
+      "not_sampled_total": 0,
+      "reviewed_total": 1,
+      "rechecking_total": 0
+    },
+    "college": {
+      "draft_total": 0,
+      "submitted_to_school_total": 1,
+      "sampled_total": 1,
+      "not_sampled_total": 0,
+      "reviewed_total": 1,
+      "rechecking_total": 0,
+      "returned_total": 0,
+      "rectifying_total": 0
+    },
+    "institute_dashboard": {
+      "kpi": {
+        "total_theses": 3,
+        "sampled_count": 3,
+        "published_count": 3,
+        "passed_count": 3,
+        "failed_count": 0,
+        "pass_rate": 100.0,
+        "reviewing_count": 0,
+        "rectified_closed_count": 0,
+        "rechecking_total": 0,
+        "school_count": 3,
+        "expert_count": 11,
+        "recheck_count": 0,
+        "avg_score": 83.0,
+        "avg_plagiarism_rate": 6.25
+      },
+      "traffic_stats": {
+        "pv": 44,
+        "uv": 19,
+        "today_pv": 44,
+        "today_uv": 19,
+        "login_count": 44,
+        "workspace_open_count": 0,
+        "dashboard_open_count": 0,
+        "by_event": [
+          {
+            "event_type": "login",
+            "pv": 44,
+            "uv": 19
+          }
+        ],
+        "by_role": [
+          {
+            "role": "academic_affairs",
+            "pv": 12,
+            "uv": 5
+          },
+          {
+            "role": "college",
+            "pv": 8,
+            "uv": 4
+          },
+          {
+            "role": "expert",
+            "pv": 16,
+            "uv": 8
+          },
+          {
+            "role": "expert_leader",
+            "pv": 3,
+            "uv": 1
+          },
+          {
+            "role": "institute_admin",
+            "pv": 5,
+            "uv": 1
+          }
+        ],
+        "by_month": [
+          {
+            "month": "2026-12",
+            "pv": 44,
+            "uv": 19
+          }
+        ],
+        "by_day": [
+          {
+            "date": "2026-12-25",
+            "pv": 44,
+            "uv": 19
+          }
+        ],
+        "by_hour": [
+          {
+            "hour": "00",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "01",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "02",
+            "pv": 44,
+            "uv": 19
+          },
+          {
+            "hour": "03",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "04",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "05",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "06",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "07",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "08",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "09",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "10",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "11",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "12",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "13",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "14",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "15",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "16",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "17",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "18",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "19",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "20",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "21",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "22",
+            "pv": 0,
+            "uv": 0
+          },
+          {
+            "hour": "23",
+            "pv": 0,
+            "uv": 0
+          }
+        ]
+      },
+      "monthly_trend": [
+        {
+          "month": "2026-12",
+          "pv": 44,
+          "uv": 19,
+          "theses": 3,
+          "submitted_count": 3,
+          "sampled_count": 3,
+          "reviewed_count": 3
+        }
+      ],
+      "school_ranking": [
+        {
+          "school_id": 5,
+          "school_code": "SCY22122503",
+          "school_name": "YYY22联调大学-y22-1225-03",
+          "count": 1,
+          "total_theses": 1,
+          "sampled_count": 1,
+          "passed_count": 1,
+          "published_count": 1,
+          "pass_rate": 100.0
+        },
+        {
+          "school_id": 6,
+          "school_code": "SCY22122504",
+          "school_name": "YYY22联调大学-y22-1225-04",
+          "count": 1,
+          "total_theses": 1,
+          "sampled_count": 1,
+          "passed_count": 1,
+          "published_count": 1,
+          "pass_rate": 100.0
+        },
+        {
+          "school_id": 7,
+          "school_code": "SCY22122505",
+          "school_name": "YYY22联调大学-y22-1225-05",
+          "count": 1,
+          "total_theses": 1,
+          "sampled_count": 1,
+          "passed_count": 1,
+          "published_count": 1,
+          "pass_rate": 100.0
+        }
+      ],
+      "plagiarism_distribution": [
+        {
+          "range": "0-10%",
+          "label": "0-10%",
+          "count": 3
+        },
+        {
+          "range": "10-20%",
+          "label": "10-20%",
+          "count": 0
+        },
+        {
+          "range": "20-30%",
+          "label": "20-30%",
+          "count": 0
+        },
+        {
+          "range": "30-40%",
+          "label": "30-40%",
+          "count": 0
+        },
+        {
+          "range": "40%以上",
+          "label": "40%以上",
+          "count": 0
+        }
+      ],
+      "grade_distribution": [
+        {
+          "grade": "A",
+          "grade_label": "优秀",
+          "count": 0
+        },
+        {
+          "grade": "B",
+          "grade_label": "良好",
+          "count": 3
+        },
+        {
+          "grade": "C",
+          "grade_label": "一般",
+          "count": 0
+        },
+        {
+          "grade": "D",
+          "grade_label": "不合格",
+          "count": 0
+        }
+      ],
+      "recent_batches": [
+        {
+          "id": 3,
+          "batch_code": "SB20262026122502271571E5",
+          "rule_id": 1,
+          "rule_name": "YYY22联调100%抽检-y22-1225-05",
+          "sample_ratio": 100.0,
+          "filter_snapshot_json": {
+            "region_filter": "510100",
+            "school_filter": null,
+            "major_filter": null,
+            "rule_name": "YYY22联调100%抽检-y22-1225-05"
+          },
+          "graduation_year": 2026,
+          "total_candidates": 1,
+          "sampled_count": 1,
+          "not_sampled_count": 0,
+          "status": "active",
+          "voided_by": null,
+          "voided_at": null,
+          "void_reason": null,
+          "closed_by": null,
+          "closed_at": null,
+          "created_by": 1,
+          "created_at": "2026-12-25T02:27:15"
+        },
+        {
+          "id": 2,
+          "batch_code": "SB2026202612250226485190",
+          "rule_id": 1,
+          "rule_name": "YYY22联调100%抽检-y22-1225-05",
+          "sample_ratio": 100.0,
+          "filter_snapshot_json": {
+            "region_filter": "510100",
+            "school_filter": null,
+            "major_filter": null,
+            "rule_name": "YYY22联调100%抽检-y22-1225-04"
+          },
+          "graduation_year": 2026,
+          "total_candidates": 1,
+          "sampled_count": 1,
+          "not_sampled_count": 0,
+          "status": "active",
+          "voided_by": null,
+          "voided_at": null,
+          "void_reason": null,
+          "closed_by": null,
+          "closed_at": null,
+          "created_by": 1,
+          "created_at": "2026-12-25T02:26:48"
+        },
+        {
+          "id": 1,
+          "batch_code": "SB2026202612250225598C9B",
+          "rule_id": 1,
+          "rule_name": "YYY22联调100%抽检-y22-1225-05",
+          "sample_ratio": 100.0,
+          "filter_snapshot_json": {
+            "region_filter": "510100",
+            "school_filter": null,
+            "major_filter": null,
+            "rule_name": "YYY22联调100%抽检-y22-1225-03"
+          },
+          "graduation_year": 2026,
+          "total_candidates": 1,
+          "sampled_count": 1,
+          "not_sampled_count": 0,
+          "status": "active",
+          "voided_by": null,
+          "voided_at": null,
+          "void_reason": null,
+          "closed_by": null,
+          "closed_at": null,
+          "created_by": 1,
+          "created_at": "2026-12-25T02:26:00"
+        }
+      ]
+    }
+  },
+  "database_summary": {
+    "thesis": {
+      "id": 4,
+      "thesis_code": "SC2687951145CA",
+      "status": "PASSED",
+      "submission_version": 1,
+      "avg_score": 83.0,
+      "final_grade": "B",
+      "feedback_version": 1,
+      "feedback_pushed": 1,
+      "sampling_batch_id": 3
+    },
+    "review_assignments": [
+      {
+        "id": 5,
+        "status": "submitted",
+        "round_no": 1
+      },
+      {
+        "id": 6,
+        "status": "submitted",
+        "round_no": 1
+      }
+    ],
+    "review_records_submitted": 2,
+    "school_feedbacks": [
+      {
+        "id": 3,
+        "round_no": 1,
+        "avg_score_snapshot": 83.0,
+        "grade_snapshot": "B",
+        "status_snapshot": "PASSED",
+        "expert_opinions_snapshot_json": "[{\"expert_alias\":\"专家1\",\"comment\":\"论文选题具有实践价值，结构完整，论证较为充分，研究方法总体规范，符合本科毕业论文质量要求。\",\"veto_reason\":null},{\"expert_alias\":\"专家2\",\"comment\":\"论文研究目标明确，资料比较充分，分析过程规范，建议进一步完善实验数据表达与章节衔接。\",\"veto_reason\":null}]"
+      }
+    ],
+    "notification_counts": [
+      {
+        "category": "college_submission",
+        "total": 1
+      },
+      {
+        "category": "expert_dispatch",
+        "total": 2
+      },
+      {
+        "category": "review_completed",
+        "total": 1
+      },
+      {
+        "category": "review_feedback_published",
+        "total": 2
+      }
+    ],
+    "audit_count": 8
+  },
+  "artifacts": {
+    "academic_result_pdf": {
+      "sha256": "55d401fc6ffc2cd7ed8a64ee9d3508e3f511df8702dd82f8fa89de06e88a393e",
+      "bytes": 4364,
+      "pages": 1,
+      "metadata_keys": [
+        "/Author",
+        "/CreationDate",
+        "/Creator",
+        "/Keywords",
+        "/ModDate",
+        "/Producer",
+        "/Subject",
+        "/Title",
+        "/Trapped"
+      ],
+      "path": "data\\uploads\\_yyy22\\artifacts\\y22-1225-05-academic-result.pdf",
+      "content_type": "application/pdf"
+    },
+    "college_result_pdf": {
+      "sha256": "e9ec622a82f08e2b73ab5557bdcbacafaf5d04e8a428e53b4291cb950d97d699",
+      "bytes": 4364,
+      "pages": 1,
+      "metadata_keys": [
+        "/Author",
+        "/CreationDate",
+        "/Creator",
+        "/Keywords",
+        "/ModDate",
+        "/Producer",
+        "/Subject",
+        "/Title",
+        "/Trapped"
+      ],
+      "path": "data\\uploads\\_yyy22\\artifacts\\y22-1225-05-college-result.pdf",
+      "content_type": "application/pdf"
+    }
+  },
+  "notes": [
+    "两位专家通过两个独立 HTTP 客户端在屏障后并发提交评分。",
+    "所有业务推进均通过真实 FastAPI HTTP API，最终状态通过 MySQL 只读 SQL 核对。",
+    "临时密码、访问令牌、银行卡、身份证和专家联系方式未写入证据文件。"
+  ]
+}

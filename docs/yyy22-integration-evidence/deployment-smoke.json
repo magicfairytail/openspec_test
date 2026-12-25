@@ -1,0 +1,143 @@
+{
+  "scenario": "production_build_preview_proxy_smoke",
+  "status": "passed",
+  "executed_at": "2026-12-25T10:45:53.561748+08:00",
+  "preview_url": "http://127.0.0.1:4173",
+  "backend_health_via_preview_proxy": {
+    "status": "healthy",
+    "database": "up",
+    "version": "0.1.0"
+  },
+  "spa_routes": [
+    {
+      "route": "/login",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/institute/dashboard",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/institute/accounts",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/institute/rechecks",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/academic-affairs/review-queue",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/academic-affairs/results",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/academic-affairs/rectifications",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/college/upload",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/college/results",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/college/rectifications",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/expert/reviews",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/expert/leader/dispatch",
+      "status": 200,
+      "content_type": "text/html"
+    },
+    {
+      "route": "/expert/leader/results",
+      "status": 200,
+      "content_type": "text/html"
+    }
+  ],
+  "entry_asset": {
+    "path": "/assets/index-Dymj4Bt8.js",
+    "bytes": 1150056,
+    "content_type": "text/javascript"
+  },
+  "role_sessions": {
+    "institute_admin": {
+      "username": "admin",
+      "role": "institute_admin"
+    },
+    "academic_affairs_main": {
+      "username": "jwc_y22-1225-05",
+      "role": "academic_affairs"
+    },
+    "college_main": {
+      "username": "col_y22-1225-05",
+      "role": "college"
+    },
+    "academic_affairs_failure": {
+      "username": "jwc_r_y22r-1225-02",
+      "role": "academic_affairs"
+    },
+    "college_failure": {
+      "username": "col_r_y22r-1225-02",
+      "role": "college"
+    },
+    "expert_leader": {
+      "username": "leader_01",
+      "role": "expert_leader"
+    },
+    "expert": {
+      "username": "exp1_y22-1225-05",
+      "role": "expert"
+    }
+  },
+  "representative_api_checks": {
+    "province_dashboard_total_theses": 11,
+    "main_thesis_code_via_jwc_proxy": "SC2687951145CA",
+    "main_thesis_id_via_college_proxy": 4,
+    "leader_result_contains_main_thesis": true,
+    "expert_assignment_count": 1,
+    "failure_branch_codes_via_jwc_proxy": [
+      "SC260F5ABE08F1",
+      "SC26926CC8EFA6",
+      "SC2697CBEB5F08",
+      "SC26A5582FB2F9"
+    ],
+    "closed_rectifications_via_college_proxy": 3
+  },
+  "build_chunks": {
+    "DashboardView-": true,
+    "AccountsView-": true,
+    "RechecksView-": true,
+    "ReviewQueueView-": true,
+    "ResultsView-": true,
+    "RectificationsView-": true,
+    "UploadMaterialView-": true,
+    "ReviewHomeView-": true,
+    "LeaderDispatchView-": true,
+    "LeaderResultsView-": true
+  },
+  "limitations": [
+    "浏览器访问宿主不可用，未执行人工点击式截图复验；本项验证覆盖构建产物静态服务、SPA 路由、/api 代理和七组角色会话。",
+    "Vite 构建提示 DashboardView 与入口 bundle 大于 500 kB，为性能提示，不阻断功能。"
+  ]
+}
