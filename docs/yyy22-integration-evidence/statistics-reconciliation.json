@@ -1,73 +1,70 @@
 {
   "scenario": "province_school_college_statistics_reconciliation",
   "status": "passed",
-  "executed_at": "2026-12-25T10:32:14.351930+08:00",
-  "main_tag": "y22-1225-05",
-  "failure_tag": "y22r-1225-02",
+  "executed_at": "2026-12-25T11:26:06.159094+08:00",
+  "main_tag": "clean-main-1225",
+  "failure_tag": "clean-fail-1225",
   "base_url": "http://127.0.0.1:8000",
   "province": {
     "expected_kpi": {
-      "total_theses": 11,
-      "sampled_count": 11,
-      "published_count": 11,
-      "passed_count": 5,
-      "failed_count": 6,
-      "pass_rate": 45.45,
+      "total_theses": 5,
+      "sampled_count": 5,
+      "published_count": 5,
+      "passed_count": 2,
+      "failed_count": 3,
+      "pass_rate": 40.0,
       "reviewing_count": 0,
-      "rectified_closed_count": 6,
+      "rectified_closed_count": 3,
       "rechecking_total": 0,
-      "school_count": 5,
-      "avg_score": 68.09,
-      "avg_plagiarism_rate": 10.8,
-      "expert_count": 15,
-      "recheck_count": 6
+      "school_count": 2,
+      "avg_score": 66.6,
+      "avg_plagiarism_rate": 11.25,
+      "expert_count": 7,
+      "recheck_count": 3
     },
     "actual_kpi": {
-      "total_theses": 11,
-      "sampled_count": 11,
-      "published_count": 11,
-      "passed_count": 5,
-      "failed_count": 6,
-      "pass_rate": 45.45,
+      "total_theses": 5,
+      "sampled_count": 5,
+      "published_count": 5,
+      "passed_count": 2,
+      "failed_count": 3,
+      "pass_rate": 40.0,
       "reviewing_count": 0,
-      "rectified_closed_count": 6,
+      "rectified_closed_count": 3,
       "rechecking_total": 0,
-      "school_count": 5,
-      "expert_count": 15,
-      "recheck_count": 6,
-      "avg_score": 68.09,
-      "avg_plagiarism_rate": 10.8
+      "school_count": 2,
+      "expert_count": 7,
+      "recheck_count": 3,
+      "avg_score": 66.6,
+      "avg_plagiarism_rate": 11.25
     },
     "grade_distribution": {
-      "A": 2,
-      "B": 3,
+      "A": 1,
+      "B": 1,
       "C": 0,
-      "D": 6
+      "D": 3
     },
     "month": "2026-12",
     "monthly_trend_row": {
       "month": "2026-12",
-      "pv": 74,
-      "uv": 27,
-      "theses": 11,
-      "submitted_count": 11,
-      "sampled_count": 11,
-      "reviewed_count": 11
+      "pv": 25,
+      "uv": 10,
+      "theses": 5,
+      "submitted_count": 5,
+      "sampled_count": 5,
+      "reviewed_count": 5
     },
     "recent_batch_ids": [
       1,
-      2,
-      3,
-      4,
-      5
+      2
     ]
   },
   "scopes": {
     "main": {
-      "school_id": 7,
-      "college_id": 6,
+      "school_id": 3,
+      "college_id": 3,
       "sampling_batch_ids": [
-        3
+        1
       ],
       "school_summary": {
         "draft_total": 0,
@@ -108,9 +105,9 @@
         "rectifying_total": 0
       },
       "dashboard_ranking": {
-        "school_id": 7,
-        "school_code": "SCY22122505",
-        "school_name": "YYY22联调大学-y22-1225-05",
+        "school_id": 3,
+        "school_code": "SCCLEANMAIN1225",
+        "school_name": "YYY22联调大学-clean-main-1225",
         "count": 1,
         "total_theses": 1,
         "sampled_count": 1,
@@ -120,10 +117,10 @@
       }
     },
     "failure": {
-      "school_id": 9,
-      "college_id": 8,
+      "school_id": 4,
+      "college_id": 4,
       "sampling_batch_ids": [
-        5
+        2
       ],
       "school_summary": {
         "draft_total": 0,
@@ -164,9 +161,9 @@
         "rectifying_total": 0
       },
       "dashboard_ranking": {
-        "school_id": 9,
-        "school_code": "SRY22R122502",
-        "school_name": "YYY22不合格联调大学-y22r-1225-02",
+        "school_id": 4,
+        "school_code": "SRCLEANFAIL1225",
+        "school_name": "YYY22不合格联调大学-clean-fail-1225",
         "count": 4,
         "total_theses": 4,
         "sampled_count": 4,
@@ -249,9 +246,9 @@
     }
   ],
   "database_snapshot": {
-    "non_draft_theses": 11,
-    "latest_feedback_theses": 11,
-    "feedback_rows": 15
+    "non_draft_theses": 5,
+    "latest_feedback_theses": 5,
+    "feedback_rows": 7
   },
   "notes": [
     "API 返回值逐字段与按冻结口径独立计算的 MySQL 聚合结果比较。",

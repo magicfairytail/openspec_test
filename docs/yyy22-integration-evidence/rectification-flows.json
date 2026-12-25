@@ -1,54 +1,54 @@
 {
   "scenario": "failed_thesis_rectification_recheck_and_batch_close",
   "status": "passed",
-  "executed_at": "2026-12-25T10:30:29.476790+08:00",
-  "run_tag": "y22r-1225-02",
+  "executed_at": "2026-12-25T11:25:54.648905+08:00",
+  "run_tag": "clean-fail-1225",
   "base_url": "http://127.0.0.1:8000",
   "identifiers": {
-    "school_id": 9,
-    "school_code": "SRY22R122502",
-    "college_id": 8,
-    "rubric_id": 9,
-    "batch_id": 5,
-    "batch_code": "SB20262026122502302873E3",
+    "school_id": 4,
+    "school_code": "SRCLEANFAIL1225",
+    "college_id": 4,
+    "rubric_id": 4,
+    "batch_id": 2,
+    "batch_code": "SB202620261225032553BE3C",
     "branches": {
       "direct_rectification": {
-        "thesis_id": 9,
-        "thesis_code": "SC260F5ABE08F1",
+        "thesis_id": 2,
+        "thesis_code": "SC26BD4563E060",
         "recheck_id": null,
-        "rectification_id": 4
+        "rectification_id": 1
       },
       "recheck_approved_pass": {
-        "thesis_id": 10,
-        "thesis_code": "SC26926CC8EFA6",
-        "recheck_id": 4,
+        "thesis_id": 3,
+        "thesis_code": "SC26E209C681E7",
+        "recheck_id": 1,
         "rectification_id": null
       },
       "recheck_rejected_then_rectify": {
-        "thesis_id": 11,
-        "thesis_code": "SC26A5582FB2F9",
-        "recheck_id": 5,
-        "rectification_id": 5
+        "thesis_id": 4,
+        "thesis_code": "SC264D0B9ED994",
+        "recheck_id": 2,
+        "rectification_id": 2
       },
       "recheck_approved_still_failed": {
-        "thesis_id": 12,
-        "thesis_code": "SC2697CBEB5F08",
-        "recheck_id": 6,
-        "rectification_id": 6
+        "thesis_id": 5,
+        "thesis_code": "SC268CF2E43251",
+        "recheck_id": 3,
+        "rectification_id": 3
       }
     }
   },
   "branches": {
     "direct_rectification": {
-      "th_id": 9,
-      "thesis_id": 9,
-      "thesis_code": "SC260F5ABE08F1",
+      "th_id": 2,
+      "thesis_id": 2,
+      "thesis_code": "SC26BD4563E060",
       "title": "YYY22不合格论文-direct_rectification",
       "branch": "direct_rectification",
-      "rectification_id": 4,
+      "rectification_id": 1,
       "final_db": {
-        "id": 9,
-        "thesis_code": "SC260F5ABE08F1",
+        "id": 2,
+        "thesis_code": "SC26BD4563E060",
         "status": "RECTIFIED_CLOSED",
         "avg_score": 50.0,
         "final_grade": "D",
@@ -56,19 +56,19 @@
         "feedback_pushed": 1,
         "review_type": "initial",
         "recheck_count": 0,
-        "sampling_batch_id": 5
+        "sampling_batch_id": 2
       }
     },
     "recheck_approved_pass": {
-      "th_id": 10,
-      "thesis_id": 10,
-      "thesis_code": "SC26926CC8EFA6",
+      "th_id": 3,
+      "thesis_id": 3,
+      "thesis_code": "SC26E209C681E7",
       "title": "YYY22不合格论文-recheck_approved_pass",
       "branch": "recheck_approved_pass",
-      "recheck_id": 4,
+      "recheck_id": 1,
       "final_db": {
-        "id": 10,
-        "thesis_code": "SC26926CC8EFA6",
+        "id": 3,
+        "thesis_code": "SC26E209C681E7",
         "status": "PASSED",
         "avg_score": 100.0,
         "final_grade": "A",
@@ -76,20 +76,20 @@
         "feedback_pushed": 1,
         "review_type": "recheck",
         "recheck_count": 1,
-        "sampling_batch_id": 5
+        "sampling_batch_id": 2
       }
     },
     "recheck_rejected_then_rectify": {
-      "th_id": 11,
-      "thesis_id": 11,
-      "thesis_code": "SC26A5582FB2F9",
+      "th_id": 4,
+      "thesis_id": 4,
+      "thesis_code": "SC264D0B9ED994",
       "title": "YYY22不合格论文-recheck_rejected_then_rectify",
       "branch": "recheck_rejected_then_rectify",
-      "recheck_id": 5,
-      "rectification_id": 5,
+      "recheck_id": 2,
+      "rectification_id": 2,
       "final_db": {
-        "id": 11,
-        "thesis_code": "SC26A5582FB2F9",
+        "id": 4,
+        "thesis_code": "SC264D0B9ED994",
         "status": "RECTIFIED_CLOSED",
         "avg_score": 50.0,
         "final_grade": "D",
@@ -97,20 +97,20 @@
         "feedback_pushed": 1,
         "review_type": "initial",
         "recheck_count": 1,
-        "sampling_batch_id": 5
+        "sampling_batch_id": 2
       }
     },
     "recheck_approved_still_failed": {
-      "th_id": 12,
-      "thesis_id": 12,
-      "thesis_code": "SC2697CBEB5F08",
+      "th_id": 5,
+      "thesis_id": 5,
+      "thesis_code": "SC268CF2E43251",
       "title": "YYY22不合格论文-recheck_approved_still_failed",
       "branch": "recheck_approved_still_failed",
-      "recheck_id": 6,
-      "rectification_id": 6,
+      "recheck_id": 3,
+      "rectification_id": 3,
       "final_db": {
-        "id": 12,
-        "thesis_code": "SC2697CBEB5F08",
+        "id": 5,
+        "thesis_code": "SC268CF2E43251",
         "status": "RECTIFIED_CLOSED",
         "avg_score": 50.0,
         "final_grade": "D",
@@ -118,7 +118,7 @@
         "feedback_pushed": 1,
         "review_type": "recheck",
         "recheck_count": 1,
-        "sampling_batch_id": 5
+        "sampling_batch_id": 2
       }
     }
   },
@@ -159,7 +159,7 @@
       "code": 0
     },
     {
-      "step": "首次改密：jwc_r_y22r_1225_02",
+      "step": "首次改密：jwc_r_clean_fail_1225",
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "status": 200,
@@ -201,7 +201,7 @@
       "code": 0
     },
     {
-      "step": "首次改密：col_r_y22r_1225_02",
+      "step": "首次改密：col_r_clean_fail_1225",
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "status": 200,
@@ -229,7 +229,7 @@
       "code": 0
     },
     {
-      "step": "首次改密：exp1_r_y22r_1225_02",
+      "step": "首次改密：exp1_r_clean_fail_1225",
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "status": 200,
@@ -264,7 +264,7 @@
       "code": 0
     },
     {
-      "step": "首次改密：exp2_r_y22r_1225_02",
+      "step": "首次改密：exp2_r_clean_fail_1225",
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "status": 200,
@@ -294,28 +294,28 @@
     {
       "step": "学院上传不合格论文材料：direct_rectification/plagiarism_report",
       "method": "POST",
-      "path": "/api/v1/college/theses/9/files",
+      "path": "/api/v1/college/theses/2/files",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院上传不合格论文材料：direct_rectification/main_thesis",
       "method": "POST",
-      "path": "/api/v1/college/theses/9/files",
+      "path": "/api/v1/college/theses/2/files",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院重新确认盲审合规：direct_rectification",
       "method": "PUT",
-      "path": "/api/v1/college/theses/9",
+      "path": "/api/v1/college/theses/2",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院提交不合格论文至校审：direct_rectification",
       "method": "POST",
-      "path": "/api/v1/college/theses/9/submit",
+      "path": "/api/v1/college/theses/2/submit",
       "status": 200,
       "code": 0
     },
@@ -343,28 +343,28 @@
     {
       "step": "学院上传不合格论文材料：recheck_approved_pass/plagiarism_report",
       "method": "POST",
-      "path": "/api/v1/college/theses/10/files",
+      "path": "/api/v1/college/theses/3/files",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院上传不合格论文材料：recheck_approved_pass/main_thesis",
       "method": "POST",
-      "path": "/api/v1/college/theses/10/files",
+      "path": "/api/v1/college/theses/3/files",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院重新确认盲审合规：recheck_approved_pass",
       "method": "PUT",
-      "path": "/api/v1/college/theses/10",
+      "path": "/api/v1/college/theses/3",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院提交不合格论文至校审：recheck_approved_pass",
       "method": "POST",
-      "path": "/api/v1/college/theses/10/submit",
+      "path": "/api/v1/college/theses/3/submit",
       "status": 200,
       "code": 0
     },
@@ -392,28 +392,28 @@
     {
       "step": "学院上传不合格论文材料：recheck_rejected_then_rectify/plagiarism_report",
       "method": "POST",
-      "path": "/api/v1/college/theses/11/files",
+      "path": "/api/v1/college/theses/4/files",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院上传不合格论文材料：recheck_rejected_then_rectify/main_thesis",
       "method": "POST",
-      "path": "/api/v1/college/theses/11/files",
+      "path": "/api/v1/college/theses/4/files",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院重新确认盲审合规：recheck_rejected_then_rectify",
       "method": "PUT",
-      "path": "/api/v1/college/theses/11",
+      "path": "/api/v1/college/theses/4",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院提交不合格论文至校审：recheck_rejected_then_rectify",
       "method": "POST",
-      "path": "/api/v1/college/theses/11/submit",
+      "path": "/api/v1/college/theses/4/submit",
       "status": 200,
       "code": 0
     },
@@ -441,28 +441,28 @@
     {
       "step": "学院上传不合格论文材料：recheck_approved_still_failed/plagiarism_report",
       "method": "POST",
-      "path": "/api/v1/college/theses/12/files",
+      "path": "/api/v1/college/theses/5/files",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院上传不合格论文材料：recheck_approved_still_failed/main_thesis",
       "method": "POST",
-      "path": "/api/v1/college/theses/12/files",
+      "path": "/api/v1/college/theses/5/files",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院重新确认盲审合规：recheck_approved_still_failed",
       "method": "PUT",
-      "path": "/api/v1/college/theses/12",
+      "path": "/api/v1/college/theses/5",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院提交不合格论文至校审：recheck_approved_still_failed",
       "method": "POST",
-      "path": "/api/v1/college/theses/12/submit",
+      "path": "/api/v1/college/theses/5/submit",
       "status": 200,
       "code": 0
     },
@@ -497,14 +497,14 @@
     {
       "step": "评估院核对不合格分支抽中名单",
       "method": "GET",
-      "path": "/api/v1/institute/sampling-batches/5/items",
+      "path": "/api/v1/institute/sampling-batches/2/items",
       "status": 200,
       "code": 0
     },
     {
       "step": "结批守卫：存在未终结论文时拒绝结批",
       "method": "POST",
-      "path": "/api/v1/institute/sampling-batches/5/close",
+      "path": "/api/v1/institute/sampling-batches/2/close",
       "status": 409,
       "code": 40901
     },
@@ -525,14 +525,14 @@
     {
       "step": "专家甲打开 direct_rectification 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/19",
+      "path": "/api/v1/expert/assignments/3",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家甲提交 direct_rectification 第 1 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/19/submit",
+      "path": "/api/v1/expert/assignments/3/submit",
       "status": 200,
       "code": 0
     },
@@ -546,56 +546,56 @@
     {
       "step": "专家乙打开 direct_rectification 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/20",
+      "path": "/api/v1/expert/assignments/4",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家乙提交 direct_rectification 第 1 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/20/submit",
+      "path": "/api/v1/expert/assignments/4/submit",
       "status": 200,
       "code": 0
     },
     {
       "step": "组长发布 direct_rectification 第 1 轮反馈",
       "method": "POST",
-      "path": "/api/v1/expert/leader/results/9/feedback",
+      "path": "/api/v1/expert/leader/results/2/feedback",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处下发整改",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/theses/9/rectify",
+      "path": "/api/v1/academic-affairs/theses/2/rectify",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院提交第 1 版整改材料",
       "method": "POST",
-      "path": "/api/v1/college/rectifications/4/respond",
+      "path": "/api/v1/college/rectifications/1/respond",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处验收整改：returned/v1",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/rectifications/4/verify",
+      "path": "/api/v1/academic-affairs/rectifications/1/verify",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院提交第 2 版整改材料",
       "method": "POST",
-      "path": "/api/v1/college/rectifications/4/respond",
+      "path": "/api/v1/college/rectifications/1/respond",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处验收整改：approved/v2",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/rectifications/4/verify",
+      "path": "/api/v1/academic-affairs/rectifications/1/verify",
       "status": 200,
       "code": 0
     },
@@ -616,14 +616,14 @@
     {
       "step": "专家甲打开 recheck_approved_pass 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/21",
+      "path": "/api/v1/expert/assignments/5",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家甲提交 recheck_approved_pass 第 1 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/21/submit",
+      "path": "/api/v1/expert/assignments/5/submit",
       "status": 200,
       "code": 0
     },
@@ -637,35 +637,35 @@
     {
       "step": "专家乙打开 recheck_approved_pass 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/22",
+      "path": "/api/v1/expert/assignments/6",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家乙提交 recheck_approved_pass 第 1 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/22/submit",
+      "path": "/api/v1/expert/assignments/6/submit",
       "status": 200,
       "code": 0
     },
     {
       "step": "组长发布 recheck_approved_pass 第 1 轮反馈",
       "method": "POST",
-      "path": "/api/v1/expert/leader/results/10/feedback",
+      "path": "/api/v1/expert/leader/results/3/feedback",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处提交复审申请",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/theses/10/recheck",
+      "path": "/api/v1/academic-affairs/theses/3/recheck",
       "status": 200,
       "code": 0
     },
     {
       "step": "评估院审批复审：approved",
       "method": "POST",
-      "path": "/api/v1/institute/rechecks/4/decide",
+      "path": "/api/v1/institute/rechecks/1/decide",
       "status": 200,
       "code": 0
     },
@@ -686,14 +686,14 @@
     {
       "step": "专家甲打开 recheck_approved_pass 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/23",
+      "path": "/api/v1/expert/assignments/7",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家甲提交 recheck_approved_pass 第 2 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/23/submit",
+      "path": "/api/v1/expert/assignments/7/submit",
       "status": 200,
       "code": 0
     },
@@ -707,21 +707,21 @@
     {
       "step": "专家乙打开 recheck_approved_pass 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/24",
+      "path": "/api/v1/expert/assignments/8",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家乙提交 recheck_approved_pass 第 2 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/24/submit",
+      "path": "/api/v1/expert/assignments/8/submit",
       "status": 200,
       "code": 0
     },
     {
       "step": "组长发布 recheck_approved_pass 第 2 轮反馈",
       "method": "POST",
-      "path": "/api/v1/expert/leader/results/10/feedback",
+      "path": "/api/v1/expert/leader/results/3/feedback",
       "status": 200,
       "code": 0
     },
@@ -742,14 +742,14 @@
     {
       "step": "专家甲打开 recheck_rejected_then_rectify 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/25",
+      "path": "/api/v1/expert/assignments/9",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家甲提交 recheck_rejected_then_rectify 第 1 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/25/submit",
+      "path": "/api/v1/expert/assignments/9/submit",
       "status": 200,
       "code": 0
     },
@@ -763,56 +763,56 @@
     {
       "step": "专家乙打开 recheck_rejected_then_rectify 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/26",
+      "path": "/api/v1/expert/assignments/10",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家乙提交 recheck_rejected_then_rectify 第 1 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/26/submit",
+      "path": "/api/v1/expert/assignments/10/submit",
       "status": 200,
       "code": 0
     },
     {
       "step": "组长发布 recheck_rejected_then_rectify 第 1 轮反馈",
       "method": "POST",
-      "path": "/api/v1/expert/leader/results/11/feedback",
+      "path": "/api/v1/expert/leader/results/4/feedback",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处提交复审申请",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/theses/11/recheck",
+      "path": "/api/v1/academic-affairs/theses/4/recheck",
       "status": 200,
       "code": 0
     },
     {
       "step": "评估院审批复审：rejected",
       "method": "POST",
-      "path": "/api/v1/institute/rechecks/5/decide",
+      "path": "/api/v1/institute/rechecks/2/decide",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处下发整改",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/theses/11/rectify",
+      "path": "/api/v1/academic-affairs/theses/4/rectify",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院提交第 1 版整改材料",
       "method": "POST",
-      "path": "/api/v1/college/rectifications/5/respond",
+      "path": "/api/v1/college/rectifications/2/respond",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处验收整改：approved/v1",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/rectifications/5/verify",
+      "path": "/api/v1/academic-affairs/rectifications/2/verify",
       "status": 200,
       "code": 0
     },
@@ -833,14 +833,14 @@
     {
       "step": "专家甲打开 recheck_approved_still_failed 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/27",
+      "path": "/api/v1/expert/assignments/11",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家甲提交 recheck_approved_still_failed 第 1 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/27/submit",
+      "path": "/api/v1/expert/assignments/11/submit",
       "status": 200,
       "code": 0
     },
@@ -854,35 +854,35 @@
     {
       "step": "专家乙打开 recheck_approved_still_failed 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/28",
+      "path": "/api/v1/expert/assignments/12",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家乙提交 recheck_approved_still_failed 第 1 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/28/submit",
+      "path": "/api/v1/expert/assignments/12/submit",
       "status": 200,
       "code": 0
     },
     {
       "step": "组长发布 recheck_approved_still_failed 第 1 轮反馈",
       "method": "POST",
-      "path": "/api/v1/expert/leader/results/12/feedback",
+      "path": "/api/v1/expert/leader/results/5/feedback",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处提交复审申请",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/theses/12/recheck",
+      "path": "/api/v1/academic-affairs/theses/5/recheck",
       "status": 200,
       "code": 0
     },
     {
       "step": "评估院审批复审：approved",
       "method": "POST",
-      "path": "/api/v1/institute/rechecks/6/decide",
+      "path": "/api/v1/institute/rechecks/3/decide",
       "status": 200,
       "code": 0
     },
@@ -903,14 +903,14 @@
     {
       "step": "专家甲打开 recheck_approved_still_failed 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/29",
+      "path": "/api/v1/expert/assignments/13",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家甲提交 recheck_approved_still_failed 第 2 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/29/submit",
+      "path": "/api/v1/expert/assignments/13/submit",
       "status": 200,
       "code": 0
     },
@@ -924,63 +924,63 @@
     {
       "step": "专家乙打开 recheck_approved_still_failed 评分表",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/30",
+      "path": "/api/v1/expert/assignments/14",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家乙提交 recheck_approved_still_failed 第 2 轮评分",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/30/submit",
+      "path": "/api/v1/expert/assignments/14/submit",
       "status": 200,
       "code": 0
     },
     {
       "step": "组长发布 recheck_approved_still_failed 第 2 轮反馈",
       "method": "POST",
-      "path": "/api/v1/expert/leader/results/12/feedback",
+      "path": "/api/v1/expert/leader/results/5/feedback",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处下发整改",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/theses/12/rectify",
+      "path": "/api/v1/academic-affairs/theses/5/rectify",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院提交第 1 版整改材料",
       "method": "POST",
-      "path": "/api/v1/college/rectifications/6/respond",
+      "path": "/api/v1/college/rectifications/3/respond",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处验收整改：returned/v1",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/rectifications/6/verify",
+      "path": "/api/v1/academic-affairs/rectifications/3/verify",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院提交第 2 版整改材料",
       "method": "POST",
-      "path": "/api/v1/college/rectifications/6/respond",
+      "path": "/api/v1/college/rectifications/3/respond",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处验收整改：approved/v2",
       "method": "POST",
-      "path": "/api/v1/academic-affairs/rectifications/6/verify",
+      "path": "/api/v1/academic-affairs/rectifications/3/verify",
       "status": 200,
       "code": 0
     },
     {
       "step": "全部抽中论文达终态后正常结批",
       "method": "POST",
-      "path": "/api/v1/institute/sampling-batches/5/close",
+      "path": "/api/v1/institute/sampling-batches/2/close",
       "status": 200,
       "code": 0
     },
@@ -992,7 +992,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 9,
+        "thesis_id": 2,
         "content_contains": null
       }
     },
@@ -1004,7 +1004,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 9,
+        "thesis_id": 2,
         "content_contains": null
       }
     },
@@ -1016,7 +1016,7 @@
       "code": 0,
       "detail": {
         "matched": 2,
-        "thesis_id": 9,
+        "thesis_id": 2,
         "content_contains": null
       }
     },
@@ -1028,7 +1028,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 11,
+        "thesis_id": 4,
         "content_contains": null
       }
     },
@@ -1040,7 +1040,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 10,
+        "thesis_id": 3,
         "content_contains": null
       }
     },
@@ -1052,7 +1052,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 10,
+        "thesis_id": 3,
         "content_contains": null
       }
     }
@@ -1084,8 +1084,8 @@
   "database_summary": {
     "theses": [
       {
-        "id": 9,
-        "thesis_code": "SC260F5ABE08F1",
+        "id": 2,
+        "thesis_code": "SC26BD4563E060",
         "status": "RECTIFIED_CLOSED",
         "avg_score": 50.0,
         "final_grade": "D",
@@ -1093,11 +1093,11 @@
         "feedback_pushed": 1,
         "review_type": "initial",
         "recheck_count": 0,
-        "sampling_batch_id": 5
+        "sampling_batch_id": 2
       },
       {
-        "id": 10,
-        "thesis_code": "SC26926CC8EFA6",
+        "id": 3,
+        "thesis_code": "SC26E209C681E7",
         "status": "PASSED",
         "avg_score": 100.0,
         "final_grade": "A",
@@ -1105,11 +1105,11 @@
         "feedback_pushed": 1,
         "review_type": "recheck",
         "recheck_count": 1,
-        "sampling_batch_id": 5
+        "sampling_batch_id": 2
       },
       {
-        "id": 11,
-        "thesis_code": "SC26A5582FB2F9",
+        "id": 4,
+        "thesis_code": "SC264D0B9ED994",
         "status": "RECTIFIED_CLOSED",
         "avg_score": 50.0,
         "final_grade": "D",
@@ -1117,11 +1117,11 @@
         "feedback_pushed": 1,
         "review_type": "initial",
         "recheck_count": 1,
-        "sampling_batch_id": 5
+        "sampling_batch_id": 2
       },
       {
-        "id": 12,
-        "thesis_code": "SC2697CBEB5F08",
+        "id": 5,
+        "thesis_code": "SC268CF2E43251",
         "status": "RECTIFIED_CLOSED",
         "avg_score": 50.0,
         "final_grade": "D",
@@ -1129,87 +1129,87 @@
         "feedback_pushed": 1,
         "review_type": "recheck",
         "recheck_count": 1,
-        "sampling_batch_id": 5
+        "sampling_batch_id": 2
       }
     ],
     "rectifications": [
       {
-        "thesis_id": 9,
+        "thesis_id": 2,
         "status": "closed",
         "submit_version": 2,
-        "closed_at": "2026-12-25T02:30:29",
+        "closed_at": "2026-12-25T03:25:54",
         "verify_comment": "整改材料完整，验收通过。"
       },
       {
-        "thesis_id": 11,
+        "thesis_id": 4,
         "status": "closed",
         "submit_version": 1,
-        "closed_at": "2026-12-25T02:30:29",
+        "closed_at": "2026-12-25T03:25:54",
         "verify_comment": "复审驳回后的整改验收通过。"
       },
       {
-        "thesis_id": 12,
+        "thesis_id": 5,
         "status": "closed",
         "submit_version": 2,
-        "closed_at": "2026-12-25T02:30:29",
+        "closed_at": "2026-12-25T03:25:55",
         "verify_comment": "复审不通过后的整改验收通过。"
       }
     ],
     "rechecks": [
       {
-        "thesis_id": 10,
+        "thesis_id": 3,
         "status": "approved",
         "decision_comment": "同意进入第 2 轮复审。"
       },
       {
-        "thesis_id": 11,
+        "thesis_id": 4,
         "status": "rejected",
         "decision_comment": "证据不足，维持初审结论，转入整改。"
       },
       {
-        "thesis_id": 12,
+        "thesis_id": 5,
         "status": "approved",
         "decision_comment": "同意复审，按第 2 轮组织评审。"
       }
     ],
     "feedbacks": [
       {
-        "thesis_id": 9,
+        "thesis_id": 2,
         "round_no": 1,
         "avg_score_snapshot": 50.0,
         "grade_snapshot": "D",
         "status_snapshot": "FAILED"
       },
       {
-        "thesis_id": 10,
+        "thesis_id": 3,
         "round_no": 1,
         "avg_score_snapshot": 50.0,
         "grade_snapshot": "D",
         "status_snapshot": "FAILED"
       },
       {
-        "thesis_id": 10,
+        "thesis_id": 3,
         "round_no": 2,
         "avg_score_snapshot": 100.0,
         "grade_snapshot": "A",
         "status_snapshot": "PASSED"
       },
       {
-        "thesis_id": 11,
+        "thesis_id": 4,
         "round_no": 1,
         "avg_score_snapshot": 50.0,
         "grade_snapshot": "D",
         "status_snapshot": "FAILED"
       },
       {
-        "thesis_id": 12,
+        "thesis_id": 5,
         "round_no": 1,
         "avg_score_snapshot": 50.0,
         "grade_snapshot": "D",
         "status_snapshot": "FAILED"
       },
       {
-        "thesis_id": 12,
+        "thesis_id": 5,
         "round_no": 2,
         "avg_score_snapshot": 50.0,
         "grade_snapshot": "D",
@@ -1218,31 +1218,31 @@
     ],
     "review_assignments": [
       {
-        "thesis_id": 9,
+        "thesis_id": 2,
         "total": 2,
         "submitted": 2.0
       },
       {
-        "thesis_id": 10,
+        "thesis_id": 3,
         "total": 4,
         "submitted": 4.0
       },
       {
-        "thesis_id": 11,
+        "thesis_id": 4,
         "total": 2,
         "submitted": 2.0
       },
       {
-        "thesis_id": 12,
+        "thesis_id": 5,
         "total": 4,
         "submitted": 4.0
       }
     ],
     "sampling_batch": {
-      "id": 5,
-      "batch_code": "SB20262026122502302873E3",
+      "id": 2,
+      "batch_code": "SB202620261225032553BE3C",
       "status": "closed",
-      "closed_at": "2026-12-25T02:30:29",
+      "closed_at": "2026-12-25T03:25:55",
       "sampled_count": 4
     }
   },

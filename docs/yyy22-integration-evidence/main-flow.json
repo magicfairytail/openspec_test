@@ -1,29 +1,29 @@
 {
   "scenario": "qualified_thesis_main_flow",
   "status": "passed",
-  "executed_at": "2026-12-25T10:27:16.027314+08:00",
-  "run_tag": "y22-1225-05",
+  "executed_at": "2026-12-25T11:25:26.960681+08:00",
+  "run_tag": "clean-main-1225",
   "base_url": "http://127.0.0.1:8000",
   "database": {
     "host": "127.0.0.1",
-    "port": 3307,
-    "name": "thesis_spotcheck_integration"
+    "port": 3308,
+    "name": "thesis_spotcheck_clean"
   },
   "identifiers": {
-    "school_id": 7,
-    "college_id": 6,
-    "thesis_id": 4,
-    "thesis_code": "SC2687951145CA",
-    "rubric_id": 7,
-    "batch_id": 3,
-    "batch_code": "SB20262026122502271571E5",
+    "school_id": 3,
+    "college_id": 3,
+    "thesis_id": 1,
+    "thesis_code": "SC26807360D054",
+    "rubric_id": 3,
+    "batch_id": 1,
+    "batch_code": "SB202620261225032525E715",
     "assignment_ids": {
-      "甲": 5,
-      "乙": 6
+      "甲": 1,
+      "乙": 2
     },
     "expert_user_ids": [
-      24,
-      25
+      11,
+      12
     ]
   },
   "payload_hashes": {
@@ -64,7 +64,7 @@
       "status": 200,
       "code": 0,
       "detail": {
-        "username": "jwc_y22_1225_05",
+        "username": "jwc_clean_main_1225",
         "role": "academic_affairs"
       }
     },
@@ -76,7 +76,7 @@
       "code": 0
     },
     {
-      "step": "首次改密：jwc_y22_1225_05",
+      "step": "首次改密：jwc_clean_main_1225",
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "status": 200,
@@ -117,8 +117,8 @@
       "status": 200,
       "code": 0,
       "detail": {
-        "username": "col_y22_1225_05",
-        "college_id": 6
+        "username": "col_clean_main_1225",
+        "college_id": 3
       }
     },
     {
@@ -129,7 +129,7 @@
       "code": 0
     },
     {
-      "step": "首次改密：col_y22_1225_05",
+      "step": "首次改密：col_clean_main_1225",
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "status": 200,
@@ -149,7 +149,7 @@
       "status": 200,
       "code": 0,
       "detail": {
-        "username": "exp1_y22_1225_05",
+        "username": "exp1_clean_main_1225",
         "role": "expert",
         "is_external": true
       }
@@ -162,7 +162,7 @@
       "code": 0
     },
     {
-      "step": "首次改密：exp1_y22_1225_05",
+      "step": "首次改密：exp1_clean_main_1225",
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "status": 200,
@@ -193,7 +193,7 @@
       "status": 200,
       "code": 0,
       "detail": {
-        "username": "exp2_y22_1225_05",
+        "username": "exp2_clean_main_1225",
         "role": "expert",
         "is_external": true
       }
@@ -206,7 +206,7 @@
       "code": 0
     },
     {
-      "step": "首次改密：exp2_y22_1225_05",
+      "step": "首次改密：exp2_clean_main_1225",
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "status": 200,
@@ -244,7 +244,7 @@
     {
       "step": "学院上传 plagiarism_report",
       "method": "POST",
-      "path": "/api/v1/college/theses/4/files",
+      "path": "/api/v1/college/theses/1/files",
       "status": 200,
       "code": 0,
       "detail": {
@@ -256,7 +256,7 @@
     {
       "step": "学院上传 main_thesis",
       "method": "POST",
-      "path": "/api/v1/college/theses/4/files",
+      "path": "/api/v1/college/theses/1/files",
       "status": 200,
       "code": 0,
       "detail": {
@@ -268,7 +268,7 @@
     {
       "step": "学院上传 attachment",
       "method": "POST",
-      "path": "/api/v1/college/theses/4/files",
+      "path": "/api/v1/college/theses/1/files",
       "status": 200,
       "code": 0,
       "detail": {
@@ -280,14 +280,14 @@
     {
       "step": "学院上传主稿后重新确认盲审匿名合规",
       "method": "PUT",
-      "path": "/api/v1/college/theses/4",
+      "path": "/api/v1/college/theses/1",
       "status": 200,
       "code": 0
     },
     {
       "step": "学院正式提交至学校审核",
       "method": "POST",
-      "path": "/api/v1/college/theses/4/submit",
+      "path": "/api/v1/college/theses/1/submit",
       "status": 200,
       "code": 0
     },
@@ -325,7 +325,7 @@
     {
       "step": "评估院核对抽中论文明细",
       "method": "GET",
-      "path": "/api/v1/institute/sampling-batches/3/items",
+      "path": "/api/v1/institute/sampling-batches/1/items",
       "status": 200,
       "code": 0
     },
@@ -371,20 +371,20 @@
     {
       "step": "专家甲查看双盲任务详情",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/5",
+      "path": "/api/v1/expert/assignments/1",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家甲原生 PDF 预览",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/5/preview-pdf",
+      "path": "/api/v1/expert/assignments/1/preview-pdf",
       "status": 200
     },
     {
       "step": "专家甲下载匿名材料包",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/5/download-bundle",
+      "path": "/api/v1/expert/assignments/1/download-bundle",
       "status": 200
     },
     {
@@ -397,26 +397,26 @@
     {
       "step": "专家乙查看双盲任务详情",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/6",
+      "path": "/api/v1/expert/assignments/2",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家乙原生 PDF 预览",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/6/preview-pdf",
+      "path": "/api/v1/expert/assignments/2/preview-pdf",
       "status": 200
     },
     {
       "step": "专家乙下载匿名材料包",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/6/download-bundle",
+      "path": "/api/v1/expert/assignments/2/download-bundle",
       "status": 200
     },
     {
       "step": "越权拒绝：专家不可查看他人任务",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/6",
+      "path": "/api/v1/expert/assignments/2",
       "status": 403,
       "code": 40300
     },
@@ -437,14 +437,14 @@
     {
       "step": "专家甲保存并恢复评分草稿",
       "method": "POST",
-      "path": "/api/v1/expert/assignments/5/save-draft",
+      "path": "/api/v1/expert/assignments/1/save-draft",
       "status": 200,
       "code": 0
     },
     {
       "step": "专家甲重新打开草稿",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/5",
+      "path": "/api/v1/expert/assignments/1",
       "status": 200,
       "code": 0
     },
@@ -472,20 +472,20 @@
     {
       "step": "组长查看实名评审明细",
       "method": "GET",
-      "path": "/api/v1/expert/leader/results/4",
+      "path": "/api/v1/expert/leader/results/1",
       "status": 200,
       "code": 0
     },
     {
       "step": "组长下载论文材料包",
       "method": "GET",
-      "path": "/api/v1/expert/leader/results/4/download-bundle",
+      "path": "/api/v1/expert/leader/results/1/download-bundle",
       "status": 200
     },
     {
       "step": "组长发布自动脱敏匿名反馈",
       "method": "POST",
-      "path": "/api/v1/expert/leader/results/4/feedback",
+      "path": "/api/v1/expert/leader/results/1/feedback",
       "status": 200,
       "code": 0
     },
@@ -499,7 +499,7 @@
     {
       "step": "教务处查看结果详情",
       "method": "GET",
-      "path": "/api/v1/academic-affairs/results/4",
+      "path": "/api/v1/academic-affairs/results/1",
       "status": 200,
       "code": 0
     },
@@ -513,20 +513,20 @@
     {
       "step": "学院查看结果详情",
       "method": "GET",
-      "path": "/api/v1/college/results/4",
+      "path": "/api/v1/college/results/1",
       "status": 200,
       "code": 0
     },
     {
       "step": "教务处导出结果 PDF",
       "method": "GET",
-      "path": "/api/v1/academic-affairs/results/4/export-pdf",
+      "path": "/api/v1/academic-affairs/results/1/export-pdf",
       "status": 200
     },
     {
       "step": "学院导出结果 PDF",
       "method": "GET",
-      "path": "/api/v1/college/results/4/export-pdf",
+      "path": "/api/v1/college/results/1/export-pdf",
       "status": 200
     },
     {
@@ -537,7 +537,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 4,
+        "thesis_id": 1,
         "content_contains": null
       }
     },
@@ -549,7 +549,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 4,
+        "thesis_id": 1,
         "content_contains": null
       }
     },
@@ -561,7 +561,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 4,
+        "thesis_id": 1,
         "content_contains": null
       }
     },
@@ -574,7 +574,7 @@
       "detail": {
         "matched": 1,
         "thesis_id": null,
-        "content_contains": "SB20262026122502271571E5"
+        "content_contains": "SB202620261225032525E715"
       }
     },
     {
@@ -585,7 +585,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 4,
+        "thesis_id": 1,
         "content_contains": null
       }
     },
@@ -597,7 +597,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 4,
+        "thesis_id": 1,
         "content_contains": null
       }
     },
@@ -609,7 +609,7 @@
       "code": 0,
       "detail": {
         "matched": 1,
-        "thesis_id": 4,
+        "thesis_id": 1,
         "content_contains": null
       }
     },
@@ -646,7 +646,7 @@
     {
       "actor": "expert",
       "method": "GET",
-      "path": "/api/v1/expert/assignments/6",
+      "path": "/api/v1/expert/assignments/2",
       "reason": "专家不可查看他人任务",
       "status": 403
     },
@@ -706,75 +706,75 @@
     },
     "institute_dashboard": {
       "kpi": {
-        "total_theses": 3,
-        "sampled_count": 3,
-        "published_count": 3,
-        "passed_count": 3,
+        "total_theses": 1,
+        "sampled_count": 1,
+        "published_count": 1,
+        "passed_count": 1,
         "failed_count": 0,
         "pass_rate": 100.0,
         "reviewing_count": 0,
         "rectified_closed_count": 0,
         "rechecking_total": 0,
-        "school_count": 3,
-        "expert_count": 11,
+        "school_count": 1,
+        "expert_count": 5,
         "recheck_count": 0,
         "avg_score": 83.0,
         "avg_plagiarism_rate": 6.25
       },
       "traffic_stats": {
-        "pv": 44,
-        "uv": 19,
-        "today_pv": 44,
-        "today_uv": 19,
-        "login_count": 44,
+        "pv": 10,
+        "uv": 6,
+        "today_pv": 10,
+        "today_uv": 6,
+        "login_count": 10,
         "workspace_open_count": 0,
         "dashboard_open_count": 0,
         "by_event": [
           {
             "event_type": "login",
-            "pv": 44,
-            "uv": 19
+            "pv": 10,
+            "uv": 6
           }
         ],
         "by_role": [
           {
             "role": "academic_affairs",
-            "pv": 12,
-            "uv": 5
+            "pv": 2,
+            "uv": 1
           },
           {
             "role": "college",
-            "pv": 8,
-            "uv": 4
+            "pv": 2,
+            "uv": 1
           },
           {
             "role": "expert",
-            "pv": 16,
-            "uv": 8
+            "pv": 4,
+            "uv": 2
           },
           {
             "role": "expert_leader",
-            "pv": 3,
+            "pv": 1,
             "uv": 1
           },
           {
             "role": "institute_admin",
-            "pv": 5,
+            "pv": 1,
             "uv": 1
           }
         ],
         "by_month": [
           {
             "month": "2026-12",
-            "pv": 44,
-            "uv": 19
+            "pv": 10,
+            "uv": 6
           }
         ],
         "by_day": [
           {
             "date": "2026-12-25",
-            "pv": 44,
-            "uv": 19
+            "pv": 10,
+            "uv": 6
           }
         ],
         "by_hour": [
@@ -790,13 +790,13 @@
           },
           {
             "hour": "02",
-            "pv": 44,
-            "uv": 19
+            "pv": 0,
+            "uv": 0
           },
           {
             "hour": "03",
-            "pv": 0,
-            "uv": 0
+            "pv": 10,
+            "uv": 6
           },
           {
             "hour": "04",
@@ -903,41 +903,19 @@
       "monthly_trend": [
         {
           "month": "2026-12",
-          "pv": 44,
-          "uv": 19,
-          "theses": 3,
-          "submitted_count": 3,
-          "sampled_count": 3,
-          "reviewed_count": 3
+          "pv": 10,
+          "uv": 6,
+          "theses": 1,
+          "submitted_count": 1,
+          "sampled_count": 1,
+          "reviewed_count": 1
         }
       ],
       "school_ranking": [
         {
-          "school_id": 5,
-          "school_code": "SCY22122503",
-          "school_name": "YYY22联调大学-y22-1225-03",
-          "count": 1,
-          "total_theses": 1,
-          "sampled_count": 1,
-          "passed_count": 1,
-          "published_count": 1,
-          "pass_rate": 100.0
-        },
-        {
-          "school_id": 6,
-          "school_code": "SCY22122504",
-          "school_name": "YYY22联调大学-y22-1225-04",
-          "count": 1,
-          "total_theses": 1,
-          "sampled_count": 1,
-          "passed_count": 1,
-          "published_count": 1,
-          "pass_rate": 100.0
-        },
-        {
-          "school_id": 7,
-          "school_code": "SCY22122505",
-          "school_name": "YYY22联调大学-y22-1225-05",
+          "school_id": 3,
+          "school_code": "SCCLEANMAIN1225",
+          "school_name": "YYY22联调大学-clean-main-1225",
           "count": 1,
           "total_theses": 1,
           "sampled_count": 1,
@@ -950,7 +928,7 @@
         {
           "range": "0-10%",
           "label": "0-10%",
-          "count": 3
+          "count": 1
         },
         {
           "range": "10-20%",
@@ -982,7 +960,7 @@
         {
           "grade": "B",
           "grade_label": "良好",
-          "count": 3
+          "count": 1
         },
         {
           "grade": "C",
@@ -997,66 +975,16 @@
       ],
       "recent_batches": [
         {
-          "id": 3,
-          "batch_code": "SB20262026122502271571E5",
-          "rule_id": 1,
-          "rule_name": "YYY22联调100%抽检-y22-1225-05",
-          "sample_ratio": 100.0,
-          "filter_snapshot_json": {
-            "region_filter": "510100",
-            "school_filter": null,
-            "major_filter": null,
-            "rule_name": "YYY22联调100%抽检-y22-1225-05"
-          },
-          "graduation_year": 2026,
-          "total_candidates": 1,
-          "sampled_count": 1,
-          "not_sampled_count": 0,
-          "status": "active",
-          "voided_by": null,
-          "voided_at": null,
-          "void_reason": null,
-          "closed_by": null,
-          "closed_at": null,
-          "created_by": 1,
-          "created_at": "2026-12-25T02:27:15"
-        },
-        {
-          "id": 2,
-          "batch_code": "SB2026202612250226485190",
-          "rule_id": 1,
-          "rule_name": "YYY22联调100%抽检-y22-1225-05",
-          "sample_ratio": 100.0,
-          "filter_snapshot_json": {
-            "region_filter": "510100",
-            "school_filter": null,
-            "major_filter": null,
-            "rule_name": "YYY22联调100%抽检-y22-1225-04"
-          },
-          "graduation_year": 2026,
-          "total_candidates": 1,
-          "sampled_count": 1,
-          "not_sampled_count": 0,
-          "status": "active",
-          "voided_by": null,
-          "voided_at": null,
-          "void_reason": null,
-          "closed_by": null,
-          "closed_at": null,
-          "created_by": 1,
-          "created_at": "2026-12-25T02:26:48"
-        },
-        {
           "id": 1,
-          "batch_code": "SB2026202612250225598C9B",
+          "batch_code": "SB202620261225032525E715",
           "rule_id": 1,
-          "rule_name": "YYY22联调100%抽检-y22-1225-05",
+          "rule_name": "YYY22联调100%抽检-clean-main-1225",
           "sample_ratio": 100.0,
           "filter_snapshot_json": {
             "region_filter": "510100",
-            "school_filter": null,
+            "school_filter": "SCCLEANMAIN1225",
             "major_filter": null,
-            "rule_name": "YYY22联调100%抽检-y22-1225-03"
+            "rule_name": "YYY22联调100%抽检-clean-main-1225"
           },
           "graduation_year": 2026,
           "total_candidates": 1,
@@ -1069,31 +997,31 @@
           "closed_by": null,
           "closed_at": null,
           "created_by": 1,
-          "created_at": "2026-12-25T02:26:00"
+          "created_at": "2026-12-25T03:25:26"
         }
       ]
     }
   },
   "database_summary": {
     "thesis": {
-      "id": 4,
-      "thesis_code": "SC2687951145CA",
+      "id": 1,
+      "thesis_code": "SC26807360D054",
       "status": "PASSED",
       "submission_version": 1,
       "avg_score": 83.0,
       "final_grade": "B",
       "feedback_version": 1,
       "feedback_pushed": 1,
-      "sampling_batch_id": 3
+      "sampling_batch_id": 1
     },
     "review_assignments": [
       {
-        "id": 5,
+        "id": 1,
         "status": "submitted",
         "round_no": 1
       },
       {
-        "id": 6,
+        "id": 2,
         "status": "submitted",
         "round_no": 1
       }
@@ -1101,7 +1029,7 @@
     "review_records_submitted": 2,
     "school_feedbacks": [
       {
-        "id": 3,
+        "id": 1,
         "round_no": 1,
         "avg_score_snapshot": 83.0,
         "grade_snapshot": "B",
@@ -1131,8 +1059,8 @@
   },
   "artifacts": {
     "academic_result_pdf": {
-      "sha256": "55d401fc6ffc2cd7ed8a64ee9d3508e3f511df8702dd82f8fa89de06e88a393e",
-      "bytes": 4364,
+      "sha256": "6d1a3bec10d25866b4513e51b192a10b7d73fedf974ef653418355b925651007",
+      "bytes": 4372,
       "pages": 1,
       "metadata_keys": [
         "/Author",
@@ -1145,12 +1073,12 @@
         "/Title",
         "/Trapped"
       ],
-      "path": "data\\uploads\\_yyy22\\artifacts\\y22-1225-05-academic-result.pdf",
+      "path": "data\\uploads\\_yyy22\\artifacts\\clean-main-1225-academic-result.pdf",
       "content_type": "application/pdf"
     },
     "college_result_pdf": {
-      "sha256": "e9ec622a82f08e2b73ab5557bdcbacafaf5d04e8a428e53b4291cb950d97d699",
-      "bytes": 4364,
+      "sha256": "5e836bc8276c109f7cb58139d8267a1750ba295e0c44aba20ceb7ae36a4cafb4",
+      "bytes": 4372,
       "pages": 1,
       "metadata_keys": [
         "/Author",
@@ -1163,7 +1091,7 @@
         "/Title",
         "/Trapped"
       ],
-      "path": "data\\uploads\\_yyy22\\artifacts\\y22-1225-05-college-result.pdf",
+      "path": "data\\uploads\\_yyy22\\artifacts\\clean-main-1225-college-result.pdf",
       "content_type": "application/pdf"
     }
   },

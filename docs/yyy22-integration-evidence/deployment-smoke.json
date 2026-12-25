@@ -1,7 +1,7 @@
 {
   "scenario": "production_build_preview_proxy_smoke",
   "status": "passed",
-  "executed_at": "2026-12-25T10:45:53.561748+08:00",
+  "executed_at": "2026-12-25T11:26:24.200217+08:00",
   "preview_url": "http://127.0.0.1:4173",
   "backend_health_via_preview_proxy": {
     "status": "healthy",
@@ -86,19 +86,19 @@
       "role": "institute_admin"
     },
     "academic_affairs_main": {
-      "username": "jwc_y22-1225-05",
+      "username": "jwc_clean_main_1225",
       "role": "academic_affairs"
     },
     "college_main": {
-      "username": "col_y22-1225-05",
+      "username": "col_clean_main_1225",
       "role": "college"
     },
     "academic_affairs_failure": {
-      "username": "jwc_r_y22r-1225-02",
+      "username": "jwc_r_clean_fail_1225",
       "role": "academic_affairs"
     },
     "college_failure": {
-      "username": "col_r_y22r-1225-02",
+      "username": "col_r_clean_fail_1225",
       "role": "college"
     },
     "expert_leader": {
@@ -106,21 +106,110 @@
       "role": "expert_leader"
     },
     "expert": {
-      "username": "exp1_y22-1225-05",
+      "username": "exp1_clean_main_1225",
       "role": "expert"
     }
   },
+  "role_session_usernames_match_login_response": true,
+  "database_usernames_verified": true,
+  "scope_expectations": {
+    "expected_from_current_run": 5,
+    "actual_dashboard_total": 5,
+    "clean_database_verified": true,
+    "database_non_draft_thesis_ids": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "expected_thesis_ids": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "expected_thesis_codes": [
+      "SC264D0B9ED994",
+      "SC26807360D054",
+      "SC268CF2E43251",
+      "SC26BD4563E060",
+      "SC26E209C681E7"
+    ],
+    "scope_api_thesis_ids": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "scope_api_thesis_codes": [
+      "SC264D0B9ED994",
+      "SC26807360D054",
+      "SC268CF2E43251",
+      "SC26BD4563E060",
+      "SC26E209C681E7"
+    ],
+    "clean_database": true,
+    "school_rankings": {
+      "main": {
+        "school_id": 3,
+        "expected": {
+          "count": 1,
+          "total_theses": 1,
+          "sampled_count": 1,
+          "passed_count": 1,
+          "published_count": 1,
+          "pass_rate": 100.0
+        },
+        "actual": {
+          "school_id": 3,
+          "school_code": "SCCLEANMAIN1225",
+          "school_name": "YYY22联调大学-clean-main-1225",
+          "count": 1,
+          "total_theses": 1,
+          "sampled_count": 1,
+          "passed_count": 1,
+          "published_count": 1,
+          "pass_rate": 100.0
+        }
+      },
+      "failure": {
+        "school_id": 4,
+        "expected": {
+          "count": 4,
+          "total_theses": 4,
+          "sampled_count": 4,
+          "passed_count": 1,
+          "published_count": 4,
+          "pass_rate": 25.0
+        },
+        "actual": {
+          "school_id": 4,
+          "school_code": "SRCLEANFAIL1225",
+          "school_name": "YYY22不合格联调大学-clean-fail-1225",
+          "count": 4,
+          "total_theses": 4,
+          "sampled_count": 4,
+          "passed_count": 1,
+          "published_count": 4,
+          "pass_rate": 25.0
+        }
+      }
+    }
+  },
   "representative_api_checks": {
-    "province_dashboard_total_theses": 11,
-    "main_thesis_code_via_jwc_proxy": "SC2687951145CA",
-    "main_thesis_id_via_college_proxy": 4,
+    "province_dashboard_total_theses": 5,
+    "main_thesis_code_via_jwc_proxy": "SC26807360D054",
+    "main_thesis_id_via_college_proxy": 1,
     "leader_result_contains_main_thesis": true,
     "expert_assignment_count": 1,
     "failure_branch_codes_via_jwc_proxy": [
-      "SC260F5ABE08F1",
-      "SC26926CC8EFA6",
-      "SC2697CBEB5F08",
-      "SC26A5582FB2F9"
+      "SC264D0B9ED994",
+      "SC268CF2E43251",
+      "SC26BD4563E060",
+      "SC26E209C681E7"
     ],
     "closed_rectifications_via_college_proxy": 3
   },

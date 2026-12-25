@@ -12,7 +12,7 @@
 
 当前主机没有 Docker，因此使用本机 MySQL 8.0.45 二进制启动了隔离实例，数据库为真实 MySQL 8：
 
-- MySQL：`127.0.0.1:3307`，库 `thesis_spotcheck_integration`（联调）与 `thesis_spotcheck_test`（回归）
+- MySQL：`127.0.0.1:3308`，全新隔离库 `thesis_spotcheck_clean`（本次清洁重放）
 - FastAPI：`http://127.0.0.1:8000`
 - Vue 构建产物预览：`http://127.0.0.1:4173`
 - 运行期数据目录：`data/uploads/_yyy22/`（已由 `.gitignore` 排除）
@@ -21,53 +21,57 @@
 
 ## 3. 实际启动与复跑命令
 
-以下命令均在 `F:\openspec_test` 仓库根目录执行。
+以下命令按终端拆开执行；每个代码块都显式指定工作目录，不依赖上一条命令留下的当前目录。
+前提：真实 MySQL 8 已运行，`DATABASE_URL` 指向本次联调库，应用账号有该库权限。
 
-### 3.1 数据库与服务
+### 3.1 终端 A：迁移、种子与后端
 
 ```powershell
-$env:DATABASE_URL = 'mysql+pymysql://thesis_app:thesis_dev_123456@127.0.0.1:3307/thesis_spotcheck_integration?charset=utf8mb4'
+$env:DATABASE_URL = 'mysql+pymysql://thesis_app:thesis_dev_123456@127.0.0.1:3308/thesis_spotcheck_clean?charset=utf8mb4'
 $env:PYTHONPATH = 'F:\openspec_test\backend'
-$env:STORAGE_ROOT = 'F:\openspec_test\data\uploads\_yyy22\uploads'
-
-backend\.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
-Push-Location backend
+$env:STORAGE_ROOT = 'F:\openspec_test\data\uploads\_yyy22\uploads-clean-rework'
+Set-Location F:\openspec_test\backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m app.db.seed
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-Pop-Location
 ```
 
-前端构建与生产产物预览：
+`alembic.ini` 的 `script_location = alembic` 相对 `backend` 目录解析，因此迁移命令必须在上面所示的 `backend` 目录执行；`uvicorn` 启动后保持该终端运行。
+
+### 3.2 终端 B：前端构建与生产产物预览
 
 ```powershell
-Push-Location frontend
+Set-Location F:\openspec_test\frontend
 npm run build
 npm run preview -- --host 127.0.0.1 --port 4173
-Pop-Location
 ```
 
 `frontend/vite.config.ts` 已为 preview 增加 `/api -> http://127.0.0.1:8000` 代理，便于直接验证生产构建产物。正式部署时也可由 Nginx/网关托管 `frontend/dist` 并把 `/api` 反代到 FastAPI。
 
-### 3.2 自动化业务联调
+### 3.3 终端 C：清洁库端到端重放
 
 ```powershell
+$env:INTEGRATION_DATABASE_URL = 'mysql+pymysql://thesis_app:thesis_dev_123456@127.0.0.1:3308/thesis_spotcheck_clean?charset=utf8mb4'
+Set-Location F:\openspec_test
+
 # 合格论文主链路
 backend\.venv\Scripts\python.exe scripts\yyy22_business_integration.py `
-  --scenario main --run-tag y22-1225-05 `
+  --scenario main --run-tag clean-main-1225 `
   --evidence docs\yyy22-integration-evidence\main-flow.json
 
 # 不合格论文、复审、整改与结批
 backend\.venv\Scripts\python.exe scripts\yyy22_rectification_integration.py `
-  --run-tag y22r-1225-02 `
+  --run-tag clean-fail-1225 `
   --evidence docs\yyy22-integration-evidence\rectification-flows.json
 
 # 省/校/院统计逐字段核对
 backend\.venv\Scripts\python.exe scripts\yyy22_stats_verification.py `
-  --main-tag y22-1225-05 --failure-tag y22r-1225-02 `
+  --main-tag clean-main-1225 --failure-tag clean-fail-1225 `
   --evidence docs\yyy22-integration-evidence\statistics-reconciliation.json
 
-# 构建产物与 preview 代理冒烟（需 8000 与 4173 均已启动）
+# 构建产物与 preview 代理冒烟；--clean-database 精确核对本次 5 篇论文集合
 backend\.venv\Scripts\python.exe scripts\yyy22_deployment_smoke.py `
+  --clean-database `
   --evidence docs\yyy22-integration-evidence\deployment-smoke.json
 ```
 
@@ -79,12 +83,12 @@ backend\.venv\Scripts\python.exe scripts\yyy22_deployment_smoke.py `
 
 - 评估院管理员：`admin` / `ScThesis@2026`（seed 开发账号）
 - 专家组组长：`leader_01` / `ScThesis@2026`（seed 开发账号）
-- 合格流程教务处：`jwc_y22_1225_05` / `Yyy22Demo@2026!`
-- 合格流程学院：`col_y22_1225_05` / `Yyy22Demo@2026!`
-- 合格流程专家：`exp1_y22_1225_05`、`exp2_y22_1225_05` / `Yyy22Demo@2026!`
-- 整改流程教务处：`jwc_r_y22r_1225_02` / `Yyy22Demo@2026!`
-- 整改流程学院：`col_r_y22r_1225_02` / `Yyy22Demo@2026!`
-- 整改流程专家：`exp1_r_y22r_1225_02`、`exp2_r_y22r_1225_02` / `Yyy22Demo@2026!`
+- 合格流程教务处：`jwc_clean_main_1225` / `Yyy22Demo@2026!`
+- 合格流程学院：`col_clean_main_1225` / `Yyy22Demo@2026!`
+- 合格流程专家：`exp1_clean_main_1225`、`exp2_clean_main_1225` / `Yyy22Demo@2026!`
+- 整改流程教务处：`jwc_r_clean_fail_1225` / `Yyy22Demo@2026!`
+- 整改流程学院：`col_r_clean_fail_1225` / `Yyy22Demo@2026!`
+- 整改流程专家：`exp1_r_clean_fail_1225`、`exp2_r_clean_fail_1225` / `Yyy22Demo@2026!`
 
 以上均为本地开发/联调账号，不可用于生产环境。
 
@@ -92,23 +96,23 @@ backend\.venv\Scripts\python.exe scripts\yyy22_deployment_smoke.py `
 
 ### 5.1 合格论文主链路
 
-演示论文：`id=4`，编号 `SC2687951145CA`，均分 `83.00`，等级 `B`，状态 `PASSED`。
+演示论文：`id=1`，编号 `SC26807360D054`，均分 `83.00`，等级 `B`，状态 `PASSED`。
 
-1. 评估院 `admin` 登录 → `/institute/dashboard`、`/institute/rubrics`、`/institute/sampling-rules`，可看到省端统计与批次 `3`。
-2. 教务处 `jwc_y22_1225_05` 登录 → `/academic-affairs/results` 查看 `SC2687951145CA` 已发布匿名反馈，导出 PDF。
-3. 学院 `col_y22_1225_05` 登录 → `/college/results` 查看本人结果、评审轮次与匿名意见，导出 PDF。
+1. 评估院 `admin` 登录 → `/institute/dashboard`、`/institute/rubrics`、`/institute/sampling-rules`，可看到省端统计与批次 `1`。
+2. 教务处 `jwc_clean_main_1225` 登录 → `/academic-affairs/results` 查看 `SC26807360D054` 已发布匿名反馈，导出 PDF。
+3. 学院 `col_clean_main_1225` 登录 → `/college/results` 查看本人结果、评审轮次与匿名意见，导出 PDF。
 4. 组长 `leader_01` 登录 → `/expert/leader/results` 查看实名结果明细（敏感字段已脱敏）与论文材料包。
-5. 专家 `exp1_y22_1225_05` 登录 → `/expert/reviews` 查看本人已提交的匿名任务；专家页面不包含学校、姓名、学号、导师和查重报告。
+5. 专家 `exp1_clean_main_1225` 登录 → `/expert/reviews` 查看本人已提交的匿名任务；专家页面不包含学校、姓名、学号、导师和查重报告。
 
 ### 5.2 不合格论文与整改闭环
 
-- 直接整改（含退回重改）：`SC260F5ABE08F1`，最终 `RECTIFIED_CLOSED`，整改版本 2
-- 复审批准后通过：`SC26926CC8EFA6`，最终 `PASSED`，反馈第 2 轮
-- 复审驳回后整改：`SC26A5582FB2F9`，最终 `RECTIFIED_CLOSED`
-- 复审仍不通过后整改（含退回重改）：`SC2697CBEB5F08`，最终 `RECTIFIED_CLOSED`，整改版本 2
-- 抽检批次 `5`：全部抽中论文达终态后状态为 `closed`
+- 直接整改（含退回重改）：`SC26BD4563E060`，最终 `RECTIFIED_CLOSED`，整改版本 2
+- 复审批准后通过：`SC26E209C681E7`，最终 `PASSED`，反馈第 2 轮
+- 复审驳回后整改：`SC264D0B9ED994`，最终 `RECTIFIED_CLOSED`
+- 复审仍不通过后整改（含退回重改）：`SC268CF2E43251`，最终 `RECTIFIED_CLOSED`，整改版本 2
+- 抽检批次 `2`：全部抽中论文达终态后状态为 `closed`
 
-学院 `col_r_y22r_1225_02` 可在 `/college/rectifications` 查看各轮整改与验收结果；教务处 `jwc_r_y22r_1225_02` 可在 `/academic-affairs/rectifications` 查看验收与关闭记录。
+学院 `col_r_clean_fail_1225` 可在 `/college/rectifications` 查看各轮整改与验收结果；教务处 `jwc_r_clean_fail_1225` 可在 `/academic-affairs/rectifications` 查看验收与关闭记录。
 
 ## 6. 已验证结果与证据
 
@@ -117,10 +121,10 @@ backend\.venv\Scripts\python.exe scripts\yyy22_deployment_smoke.py `
 | MySQL 8 Alembic `0001 -> 0002` 与种子 | 通过；21 张业务表、8 个五角色账号、2 套模板、`utf8mb4_unicode_ci` | 真实 MySQL 输出及 `main-flow.json` |
 | 合格论文主链路 | 通过；73 个真实 HTTP 步骤、4 项权限拒绝、双专家真实并发提交、自动汇总 `83.00/B`、消息送达、校院查看与 PDF 导出 | `docs/yyy22-integration-evidence/main-flow.json` |
 | 不合格论文/复审/整改/结批 | 通过；129 个真实 HTTP 步骤，4 条分支全部正确终态，未终结批次先 `409/40901` 拦截，最终 `closed` | `docs/yyy22-integration-evidence/rectification-flows.json` |
-| 省/校/院统计 | 通过；省端 KPI、等级分布、高校排行、最近批次、月度趋势及两所联调学校校/院摘要逐字段一致 | `docs/yyy22-integration-evidence/statistics-reconciliation.json` |
+| 省/校/院统计 | 通过；清洁库 5 篇论文（2 通过、3 整改关闭、通过率 40%），省端 KPI、等级分布、高校排行、最近批次、月度趋势及两所学校校/院摘要逐字段一致 | `docs/yyy22-integration-evidence/statistics-reconciliation.json` |
 | 真实 MySQL 权限与并发回归 | `27 passed, 32 deselected, 1 warning in 72.56s` | `pytest -v` 针对 `thesis_spotcheck_test` 运行 |
 | Vue 类型检查与生产构建 | 通过；2349 模块产出，存在非阻断大包体积提示 | `npm run build` |
-| 生产产物 preview 与代理冒烟 | 通过；13 个 SPA 路由、7 组角色会话、关键懒加载页面及 `/api` 代理正常 | `docs/yyy22-integration-evidence/deployment-smoke.json` |
+| 生产产物 preview 与代理冒烟 | 通过；13 个 SPA 路由、7 组真实登录账号会话、关键懒加载页面及 `/api` 代理正常；清洁库预期/实际/实库论文集合均为 5，账号已与数据库核对 | `docs/yyy22-integration-evidence/deployment-smoke.json` |
 
 ## 7. 已验证的业务与安全边界
 
