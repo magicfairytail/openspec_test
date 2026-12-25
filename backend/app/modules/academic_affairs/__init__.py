@@ -1,5 +1,5 @@
 """学校教务处端模块（Track 2 教务处全栈线独占）。"""
 
-from .router import router
+from fastapi import APIRouter
 
-__all__ = ["router"]
+router = APIRouter(prefix="/academic-affairs", tags=["academic-affairs"])

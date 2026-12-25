@@ -1,5 +1,5 @@
 """学校二级学院端模块（Track 3 二级学院全栈线独占）。"""
 
-from app.modules.college.router import router
+from fastapi import APIRouter
 
-__all__ = ["router"]
+router = APIRouter(prefix="/college", tags=["college"])
