@@ -6,19 +6,19 @@ const collegeRoutes: RouteRecordRaw[] = [
   {
     path: '/college/results',
     name: 'CollegeResults',
-    component: () => import('@/views/college/ResultsView.vue'),
+    component: () => import('@/views/common/PlaceholderView.vue'),
     meta: { title: '查询结果', roles: [UserRole.COLLEGE], track: 'Track 3 二级学院线' },
   },
   {
     path: '/college/upload',
     name: 'CollegeUpload',
-    component: () => import('@/views/college/UploadMaterialView.vue'),
+    component: () => import('@/views/common/PlaceholderView.vue'),
     meta: { title: '上传材料', roles: [UserRole.COLLEGE], track: 'Track 3 二级学院线' },
   },
   {
     path: '/college/rectifications',
     name: 'CollegeRectifications',
-    component: () => import('@/views/college/RectificationsView.vue'),
+    component: () => import('@/views/common/PlaceholderView.vue'),
     meta: { title: '整改通知', roles: [UserRole.COLLEGE], track: 'Track 3 二级学院线' },
   },
 ]
